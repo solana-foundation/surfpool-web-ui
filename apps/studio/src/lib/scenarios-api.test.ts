@@ -12,6 +12,8 @@ import {
   createPumpGraduationScenario,
   createPumpSwapPriceShockScenario,
   createScenarioPayload,
+  createWhirlpoolFeeRateScenario,
+  createWhirlpoolPriceShockScenario,
   fetchDynamicRefOptions,
   fetchPhoenixTraderPositions,
   flattenOverrideValues,
@@ -24,6 +26,16 @@ import {
   toScenarioNumber,
 } from './scenarios-api';
 import type { Scenario } from './scenarios-data';
+import {
+  LIQUIDITY_OFFSET,
+  POOL_STATE_LEN,
+  SQRT_PRICE_OFFSET,
+  TICK_ARRAY_DISCRIMINATOR,
+  TICK_ARRAY_LEN,
+  TICK_SPACING_OFFSET,
+  WHIRLPOOL_DISCRIMINATOR,
+  WHIRLPOOL_PROGRAM_ID,
+} from './whirlpool-price-shock';
 
 vi.mock('./ai-client', () => ({
   callMCPTool: vi.fn(),
@@ -378,6 +390,131 @@ describe('fetchDynamicRefOptions', () => {
     });
 
     await expect(fetchDynamicRefOptions('http://studio', 'http://rpc', 'list_phoenix_markets')).resolves.toEqual([]);
+  });
+});
+
+describe('Whirlpool scenarios', () => {
+  const pool = 'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE';
+  const poolData = new Uint8Array(POOL_STATE_LEN);
+  poolData.set(WHIRLPOOL_DISCRIMINATOR);
+  new DataView(poolData.buffer).setUint16(TICK_SPACING_OFFSET, 1, true);
+  new DataView(poolData.buffer).setBigUint64(SQRT_PRICE_OFFSET + 8, BigInt(1), true);
+  new DataView(poolData.buffer).setBigUint64(LIQUIDITY_OFFSET, BigInt(1000), true);
+  const tickArrayData = new Uint8Array(TICK_ARRAY_LEN);
+  tickArrayData.set(TICK_ARRAY_DISCRIMINATOR);
+
+  async function respond(url: string, init?: RequestInit): Promise<Response> {
+    if (url === 'http://studio/v1/scenarios/templates') return jsonResponse([{ id: 'whirlpool-pool-state' }]);
+    if (url === 'http://studio/v1/scenarios') return jsonResponse({ id: 'scenario-id' });
+    const [addresses] = JSON.parse(init?.body as string).params;
+    const value = (addresses as string[]).map((address) => {
+      const data = address === pool ? poolData : tickArrayData;
+      return { owner: WHIRLPOOL_PROGRAM_ID, data: [Buffer.from(data).toString('base64'), 'base64'] };
+    });
+    return jsonResponse({ jsonrpc: '2.0', id: 1, result: { value } });
+  }
+
+  function respondWithPool(account: { owner: string; data: Uint8Array }) {
+    return async (url: string, init?: RequestInit): Promise<Response> => {
+      if (url !== 'http://rpc') return respond(url, init);
+      const value = [{ owner: account.owner, data: [Buffer.from(account.data).toString('base64'), 'base64'] }];
+      return jsonResponse({ jsonrpc: '2.0', id: 1, result: { value } });
+    };
+  }
+
+  function requestBodies(url: string) {
+    return fetchMock.mock.calls.filter((call) => call[0] === url).map((call) => JSON.parse(call[1].body));
+  }
+
+  it('reads the pool and every tick array on the path, then posts price, tick and liquidity', async () => {
+    vi.stubGlobal('fetch', fetchMock.mockImplementation(respond));
+
+    await expect(createWhirlpoolPriceShockScenario('http://studio', 'http://rpc', pool, '4')).resolves.toEqual({
+      id: 'scenario-id',
+    });
+    const reads = requestBodies('http://rpc').map((body) => body.params[0] as string[]);
+    expect(reads[0]).toEqual([pool]);
+    const path = reads.slice(1).flat();
+    // Tick 0 to tick 13863 at spacing 1 covers the arrays starting at 0, 88, ... 13816.
+    expect(path).toHaveLength(158);
+    expect(path[path.length - 1]).toBe('GtpuS8hUCDTzME7YENqarRQ51uxBziaXuyMjEFAMU53R');
+    expect(requestBodies('http://studio/v1/scenarios')[0]).toMatchObject({
+      name: 'Whirlpool Price Shock (Czfq3x…)',
+      description: `Move Whirlpool pool ${pool} to 4x its price, onto tick 13863 of the tick array starting at 13816.`,
+      overrides: [
+        {
+          templateId: 'whirlpool-pool-state',
+          values: {
+            sqrt_price: BigInt(Math.round(2 ** 64 * 1.0001 ** (13863.5 / 2))).toString(),
+            tick_current_index: 13863,
+            liquidity: '1000',
+          },
+          scenarioRelativeSlot: 0,
+          label: 'Whirlpool price x4',
+          enabled: true,
+          fetchBeforeUse: true,
+          account: { pubkey: pool },
+        },
+      ],
+      tags: ['whirlpool', 'orca', 'price-shock'],
+    });
+  });
+
+  it('rejects an answer that does not hold one account per requested address', async () => {
+    const answers = [{ value: [] }, {}, { value: [null, null] }];
+    for (const [index, result] of answers.entries()) {
+      vi.stubGlobal(
+        'fetch',
+        fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+          url === 'http://rpc' ? jsonResponse({ jsonrpc: '2.0', id: 1, result }) : respond(url, init)
+        )
+      );
+
+      await expect(createWhirlpoolPriceShockScenario('http://studio', 'http://rpc', pool, '4')).rejects.toThrow(
+        `Failed to read accounts from Surfnet: expected 1 accounts, got ${['0', 'none', '2'][index]}`
+      );
+    }
+    expect(requestBodies('http://studio/v1/scenarios')).toHaveLength(0);
+  });
+
+  it('reads the pool, then posts the fee rate in hundredths of a basis point', async () => {
+    vi.stubGlobal('fetch', fetchMock.mockImplementation(respond));
+
+    await createWhirlpoolFeeRateScenario('http://studio', 'http://rpc', pool, '25');
+
+    expect(requestBodies('http://rpc').map((body) => body.params[0])).toEqual([[pool]]);
+    expect(requestBodies('http://studio/v1/scenarios')[0]).toMatchObject({
+      name: 'Whirlpool Fee Rate (Czfq3x…)',
+      overrides: [{ values: { fee_rate: 2500 }, scenarioRelativeSlot: 0, account: { pubkey: pool } }],
+      tags: ['whirlpool', 'fee-rate'],
+    });
+  });
+
+  it('refuses a fee that is not a whole number of basis points up to 600', async () => {
+    vi.stubGlobal('fetch', fetchMock.mockImplementation(respond));
+
+    for (const feeBps of ['abc', '2.5', '-1', '601', '']) {
+      await expect(createWhirlpoolFeeRateScenario('http://studio', 'http://rpc', pool, feeBps)).rejects.toThrow(
+        `fee must be a whole number of basis points up to 600, not "${feeBps}"`
+      );
+    }
+    expect(requestBodies('http://studio/v1/scenarios')).toEqual([]);
+  });
+
+  it('refuses a fee rate on an account that is not a Whirlpool pool', async () => {
+    const cases = [
+      { account: { owner: pool, data: poolData }, error: 'not the Whirlpool program' },
+      {
+        account: { owner: WHIRLPOOL_PROGRAM_ID, data: tickArrayData },
+        error: 'not the 653 bytes of a Whirlpool account',
+      },
+    ];
+    for (const { account, error } of cases) {
+      vi.stubGlobal('fetch', fetchMock.mockImplementation(respondWithPool(account)));
+
+      await expect(createWhirlpoolFeeRateScenario('http://studio', 'http://rpc', pool, '25')).rejects.toThrow(error);
+    }
+    expect(requestBodies('http://studio/v1/scenarios')).toHaveLength(0);
   });
 });
 
