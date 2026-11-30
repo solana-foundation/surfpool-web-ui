@@ -113,6 +113,26 @@ describe('Whirlpool price shock', () => {
     }
   });
 
+  it('refuses a move under one tick that the mid-tick price would turn the other way', async () => {
+    const poolAt = (tick: number) => {
+      const moved = new Uint8Array(data);
+      const sqrtPrice = BigInt(Math.round(2 ** 64 * 1.0001 ** (tick / 2)));
+      const view = new DataView(moved.buffer);
+      view.setBigUint64(SQRT_PRICE_OFFSET, sqrtPrice & ((BigInt(1) << BigInt(64)) - BigInt(1)), true);
+      view.setBigUint64(SQRT_PRICE_OFFSET + 8, sqrtPrice >> BigInt(64), true);
+      return { owner: WHIRLPOOL_PROGRAM_ID, data: moved };
+    };
+
+    await expect(planWhirlpoolPriceShock(POOL, poolAt(0.25), 0.99999)).rejects.toThrow('less than one tick');
+    await expect(planWhirlpoolPriceShock(POOL, poolAt(0.75), 1.00001)).rejects.toThrow('less than one tick');
+
+    const up = await planWhirlpoolPriceShock(POOL, poolAt(0.25), 1.00001);
+    expect(up.newTickCurrentIndex).toBe(0);
+    expect(up.newSqrtPrice > BigInt(Math.round(2 ** 64 * 1.0001 ** (0.25 / 2)))).toBe(true);
+    const down = await planWhirlpoolPriceShock(POOL, poolAt(0.75), 0.9999);
+    expect(down.newTickCurrentIndex).toBe(-1);
+  });
+
   it('refuses a move that crosses more tick arrays than it reads', async () => {
     await expect(planWhirlpoolPriceShock(POOL, poolAccount, 1.0001 ** (88 * MAX_PATH_TICK_ARRAYS))).rejects.toThrow(
       `crosses ${MAX_PATH_TICK_ARRAYS + 1} tick arrays, more than the ${MAX_PATH_TICK_ARRAYS} this preset reads`

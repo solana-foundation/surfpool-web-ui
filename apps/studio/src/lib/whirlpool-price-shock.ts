@@ -93,6 +93,12 @@ export async function planWhirlpoolPriceShock(
       `price factor moves sqrt_price to ${newSqrtPrice}, outside the range the program accepts [${MIN_SQRT_PRICE_X64}, ${MAX_SQRT_PRICE_X64})`
     );
   }
+  const movesAsAsked = priceFactor > 1 ? newSqrtPrice > sqrtPrice : newSqrtPrice < sqrtPrice;
+  if (!movesAsAsked) {
+    throw new Error(
+      `price factor ${priceFactor} moves the price by less than one tick (0.01%), which this preset cannot place; use a larger move`
+    );
+  }
 
   const oldTickCurrentIndex = view.getInt32(TICK_CURRENT_INDEX_OFFSET, true);
   const span = TICK_ARRAY_SIZE * tickSpacing;
