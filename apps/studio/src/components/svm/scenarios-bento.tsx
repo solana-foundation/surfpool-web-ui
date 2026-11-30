@@ -28,6 +28,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import AIHeader from './ai-header';
 import DraftField from './draft-field';
 import GenericBento from './generic-bento';
+import MeteoraStateDialog from './meteora-state-dialog';
 import PhoenixStateDialog from './phoenix-state-dialog';
 import PmmFairValueDialog from './pmm-fair-value-dialog';
 import PumpGraduationDialog from './pump-graduation-dialog';
@@ -65,6 +66,7 @@ export default function ScenariosBento({
   const [pumpSwapPriceShockDialogOpen, setPumpSwapPriceShockDialogOpen] = useState(false);
   const [phoenixStateDialogOpen, setPhoenixStateDialogOpen] = useState(false);
   const [pmmFairValueDialogOpen, setPmmFairValueDialogOpen] = useState(false);
+  const [meteoraStateDialogOpen, setMeteoraStateDialogOpen] = useState(false);
 
   // Sync scenarios when initialScenarios changes
   useEffect(() => {
@@ -223,6 +225,20 @@ export default function ScenariosBento({
     router.push(`/scenarios?id=${scenarioId}&tab=editor`);
   };
 
+  const handleOpenMeteoraStateDialog = () => {
+    setMeteoraStateDialogOpen(true);
+  };
+
+  const handleCloseMeteoraStateDialog = () => {
+    setMeteoraStateDialogOpen(false);
+  };
+
+  const handleMeteoraStateCreated = (scenarioId: string) => {
+    setMeteoraStateDialogOpen(false);
+    onRefresh?.();
+    router.push(`/scenarios?id=${scenarioId}&tab=editor`);
+  };
+
   // Update scenario
   const handleUpdateScenario = async (id: string, updates: Partial<Scenario>) => {
     const scenario = scenarios.find((s) => s.id === id);
@@ -367,6 +383,7 @@ export default function ScenariosBento({
             onPumpSwapPriceShockSelect={handleOpenPumpSwapPriceShockDialog}
             onPhoenixStateSelect={handleOpenPhoenixStateDialog}
             onPmmFairValueSelect={handleOpenPmmFairValueDialog}
+            onMeteoraStateSelect={handleOpenMeteoraStateDialog}
           />
         </>
       )}
@@ -484,6 +501,13 @@ export default function ScenariosBento({
         rpcUrl={rpcUrl}
         onClose={handleClosePmmFairValueDialog}
         onCreated={handlePmmFairValueCreated}
+      />
+      <MeteoraStateDialog
+        open={meteoraStateDialogOpen}
+        studioUrl={studioUrl}
+        rpcUrl={rpcUrl}
+        onClose={handleCloseMeteoraStateDialog}
+        onCreated={handleMeteoraStateCreated}
       />
     </div>
   );
