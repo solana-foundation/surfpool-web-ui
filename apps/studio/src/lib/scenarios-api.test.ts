@@ -483,6 +483,7 @@ describe('Meteora scenarios', () => {
       templateId: 'meteora-damm-v2-pool-state',
       values: {
         sqrt_price: '6564437928541476710',
+        liquidity: '127179428291588464169616526569305',
         token_a_amount: 8980286113728,
         token_b_amount: 629347738785,
       },

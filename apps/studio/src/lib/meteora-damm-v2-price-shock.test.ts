@@ -45,9 +45,21 @@ const CONCENTRATED = poolAccount({
   sqrtPrice: BigInt('6258945984289128889'),
 });
 
+// 8Pm2kZpnxD3hoMmt4bjStX2Pw2Z9abpbHzZxMPqxPmie on mainnet at slot 475809020.
+const MAINNET_POOL = {
+  owner: METEORA_DAMM_V2_PROGRAM_ID,
+  data: new Uint8Array(
+    Buffer.from(
+      '8ZptBBGxbbyAGgYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFAAUAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABpuIV/6rgYT7aH9jRhjANdrEOdwa6ztVmKDwAAAAAAHG+nrzvtutOj1l82qryXQxsbvkwtL24OR8pgIDRS9dYQ0NYQ5zgJFx/RmeIBqqgFav/PIludVxa5ECTKSrnPRGbnGR5t6lLn6PfGI9fA07q7s9iJzvjroOSTOA6HiedWMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALZ7npfR4pEtbMjH/6CGPST/8oRfhdNq1GLRQUghFYggDXQmnxcDJgZisehPQQYAAAAAAAAAAAAAAAAAAAAAAAADpmslAAAAAIk7RwIAAAAAAAAAAAAAAAAAAAAAAAAAAEtS6W8fMrtDAAAAAAAAAAAqGi6JGarPqQAAAAAAAAAAgPCSWopECEQAAAAAAAAAAMf1mmgAAAAAAQAAAAAAAABKDMcdGg7tKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAO6QnFikle0EAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAW+RRDEMMV2xAVJdPAAAAANcSiwHYAQAAAAAAAAAAAABba8zGQwAAAAAAAAAAAAAA/X/HcHIAAADkIetmEAAAAAAAAAAAAAAAAAAAAAAAAAD6AAAAAAAAAAAAAAAAAAAAtnuel9HikS1syMf/oIY9JP/yhF+F02rUYtFBSCEViCC9PPOJGw4AACb0JuIBAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
+      'base64'
+    )
+  ),
+};
+
 describe('meteora damm v2 price shock', () => {
   it('moves a concentrated pool and derives both tracked reserves from its liquidity', () => {
     expect(planDammV2PriceShock(POOL, CONCENTRATED, 1.1)).toMatchObject({
+      liquidity: BigInt('127179428291588464169616526569305'),
       sqrtPrice: BigInt('6564437928541476710'),
       tokenA: BigInt('8980286113728'),
       tokenB: BigInt('629347738785'),
@@ -56,12 +68,29 @@ describe('meteora damm v2 price shock', () => {
   });
 
   it('moves a compounding pool along x * y = k and derives its price', () => {
-    const pool = poolAccount({ mode: 2, tokenA: BigInt(27_134_832), tokenB: BigInt(232_490_568) });
+    const pool = poolAccount({
+      mode: 2,
+      liquidity: BigInt('79432233920349837312'),
+      tokenA: BigInt(27_134_832),
+      tokenB: BigInt(232_490_568),
+    });
     expect(planDammV2PriceShock(POOL, pool, 4)).toMatchObject({
+      liquidity: BigInt('79432233920349837312'),
       sqrtPrice: BigInt('107991312342960095158'),
       tokenA: BigInt(13_567_416),
       tokenB: BigInt(464_981_136),
     });
+  });
+
+  it('reads a captured mainnet pool at the offsets its IDL gives', () => {
+    expect(planDammV2PriceShock(POOL, MAINNET_POOL, 1.1)).toMatchObject({
+      mode: 0,
+      liquidity: BigInt('126869018809570332773825724707853'),
+      sqrtPrice: BigInt('5141516416797579096'),
+      tokenA: BigInt('14307061750931'),
+      tokenB: BigInt('97297393247'),
+    });
+    expect(planDammV2Fee(POOL, MAINNET_POOL, 500).cliffFeeNumerator).toBe(50_000_000);
   });
 
   it('refuses accounts that are not DAMM v2 pools', () => {
@@ -77,11 +106,12 @@ describe('meteora damm v2 price shock', () => {
     expect(scenario.overrides[0]).toMatchObject({ templateId: 'template', account: { pubkey: POOL } });
   });
 
-  it('posts the price as a string and the reserves as exact JSON numbers', () => {
+  it('posts the price and the planned liquidity as strings and the reserves as exact JSON numbers', () => {
     const plan = planDammV2PriceShock(POOL, CONCENTRATED, 1.1);
     const values = buildDammV2PriceShockScenario(plan, 'template').overrides[0].values;
     expect(stringify(values)).toBe(
-      '{"sqrt_price":"6564437928541476710","token_a_amount":8980286113728,"token_b_amount":629347738785,' +
+      '{"sqrt_price":"6564437928541476710","liquidity":"127179428291588464169616526569305",' +
+        '"token_a_amount":8980286113728,"token_b_amount":629347738785,' +
         '"pool_fees.dynamic_fee.sqrt_price_reference":"6564437928541476710"}'
     );
   });

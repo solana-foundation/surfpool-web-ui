@@ -69,6 +69,7 @@ export function planDammV2PriceShock(pool: string, account: ProgramAccount, pric
   const mode = data[COLLECT_FEE_MODE_OFFSET];
   const factor = BigInt(Math.round(priceFactor * Number(SCALE)));
   if (factor === BigInt(0)) throw new Error(`price factor ${priceFactor} is too small`);
+  const liquidity = u128At(view, LIQUIDITY_OFFSET);
 
   if (mode === COMPOUNDING) {
     const sqrtFactor = BigInt(Math.round(Math.sqrt(priceFactor) * Number(SCALE)));
@@ -79,6 +80,7 @@ export function planDammV2PriceShock(pool: string, account: ProgramAccount, pric
       pool,
       priceFactor,
       mode,
+      liquidity,
       sqrtPrice: isqrt((tokenB << BigInt(128)) / tokenA),
       tokenA: checkedU64(tokenA, 'token_a_amount'),
       tokenB: checkedU64(tokenB, 'token_b_amount'),
@@ -86,7 +88,6 @@ export function planDammV2PriceShock(pool: string, account: ProgramAccount, pric
   }
   if (mode > COMPOUNDING) throw new Error(`${pool} uses collect_fee_mode ${mode}, which this shock does not know`);
 
-  const liquidity = u128At(view, LIQUIDITY_OFFSET);
   const sqrtMin = u128At(view, SQRT_MIN_PRICE_OFFSET);
   const sqrtMax = u128At(view, SQRT_MAX_PRICE_OFFSET);
   const current = u128At(view, SQRT_PRICE_OFFSET);
@@ -100,6 +101,7 @@ export function planDammV2PriceShock(pool: string, account: ProgramAccount, pric
     pool,
     priceFactor,
     mode,
+    liquidity,
     sqrtPrice,
     tokenA: checkedU64(ceilDiv(liquidity * (sqrtMax - sqrtPrice), sqrtPrice * sqrtMax), 'token_a_amount'),
     tokenB: checkedU64(ceilDiv(liquidity * (sqrtPrice - sqrtMin), BigInt(1) << BigInt(128)), 'token_b_amount'),
@@ -117,6 +119,7 @@ export function buildDammV2PriceShockScenario(plan: ReturnType<typeof planDammV2
         templateId,
         values: {
           sqrt_price: plan.sqrtPrice.toString(),
+          liquidity: plan.liquidity.toString(),
           token_a_amount: new LosslessNumber(plan.tokenA.toString()),
           token_b_amount: new LosslessNumber(plan.tokenB.toString()),
           'pool_fees.dynamic_fee.sqrt_price_reference': plan.sqrtPrice.toString(),
