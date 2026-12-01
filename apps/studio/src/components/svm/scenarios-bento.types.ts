@@ -56,6 +56,13 @@ export const exampleScenarios: ExampleScenario[] = [
     protocols: ['kamino', 'whirlpool'],
   },
   {
+    label: 'HumidiFi Price Shock',
+    prompt:
+      "Create an editable scenario on the HumidiFi SOL/USDC market where HumidiFi's price for SOL drops to $100, so swaps fill at that price. Prepare state only; do not build or execute a swap.",
+    icon: '💧',
+    protocols: ['humidifi'],
+  },
+  {
     label: 'PMM Arbitrage',
     prompt:
       'SOL drops 5% on the Orca Whirlpool SOL/USDC pool while GoonFi still prices it at the old level, so buying SOL on Whirlpool and selling it to GoonFi is profitable',
@@ -116,5 +123,11 @@ export const exampleScenarios: ExampleScenario[] = [
       'Create an editable Phoenix price shock that drops the mark price of market <PASTE_MARKET_SYMBOL_OR_ADDRESS> by 10% from its current mark. Prepare state only; do not submit trades or liquidations.',
     icon: '📉',
     protocols: ['phoenix-eternal'],
+  },
+  {
+    label: 'Chainlink Price Crash',
+    prompt: "Crash SOL to $60 on Chainlink's SOL / USD data feed",
+    icon: '🔗',
+    protocols: ['chainlink'],
   },
 ];

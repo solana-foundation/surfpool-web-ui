@@ -123,11 +123,12 @@ interface ScenarioEditorProps {
 // Must match the `protocol` field of each template exactly, including case.
 const ENABLED_PROTOCOLS = [
   'Pyth',
+  'Chainlink',
   'Raydium',
-  'Drift',
   'Pump',
   'PumpSwap',
   'GoonFi',
+  'HumidiFi',
   'SolFi',
   'BisonFi',
   // Kamino: one entry per program, since each has its own IDL and program id
