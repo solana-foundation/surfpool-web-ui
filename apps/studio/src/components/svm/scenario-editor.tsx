@@ -127,6 +127,7 @@ const ENABLED_PROTOCOLS = [
   'Raydium',
   'Pump',
   'PumpSwap',
+  'GoonFi',
   'HumidiFi',
   'SolFi',
   'BisonFi',
@@ -161,6 +162,92 @@ const PAUSED_CLOCK_WARNING =
 // A pubkey address the template leaves empty names no account; the override carries the one it targets.
 const leavesAccountToOverride = (address: any) =>
   !!address && typeof address === 'object' && !address.pda && !(address.pubkey || address.address || address.value);
+
+// Token selector component using Catalyst Combobox. It lives at module scope: declared inside the
+// editor's render it would be a new component type on every render, so React would remount it,
+// dropping its search state and the options a click is aimed at.
+const TokenSelector = ({
+  constantDef,
+  fieldPath,
+  currentValue,
+  isModified,
+  takesCustomValues,
+  onValueChange,
+  acceptsTypedAddress,
+}: {
+  constantDef: any;
+  fieldPath: string;
+  currentValue: string | number | undefined;
+  isModified: boolean;
+  takesCustomValues: boolean;
+  onValueChange: (value: string) => void;
+  acceptsTypedAddress: boolean;
+}) => {
+  const { options, selectedOption } = resolveTokenSelectorOptions(constantDef.options, currentValue);
+  // A typed value that names a catalog option (its value, symbol, label or
+  // address) picks that option; anything else is kept as a custom value.
+  const customOptionFor = (query: string) => (findOptionByTypedValue(options, query) ? null : customValueOption(query));
+
+  return (
+    <Combobox
+      value={selectedOption}
+      onChange={(option: any) => {
+        if (option) {
+          onValueChange(String(option.value));
+        }
+      }}
+      options={options}
+      displayValue={(option: any) => {
+        if (!option) return '';
+        // Display symbol from metadata if available
+        const symbol = option.metadata?.symbol || option.label || option.id?.toUpperCase();
+        return symbol;
+      }}
+      filter={(option: any, query: string) => {
+        const q = query.toLowerCase();
+        const symbol = (option.metadata?.symbol || option.id || '').toLowerCase();
+        const label = (option.label || '').toLowerCase();
+        const description = (option.description || '').toLowerCase();
+        const value = String(option.value ?? '').toLowerCase();
+        return symbol.includes(q) || label.includes(q) || description.includes(q) || value.includes(q);
+      }}
+      customOption={
+        acceptsTypedAddress
+          ? (query: string) => typedAccountOption(query, options)
+          : takesCustomValues
+            ? customOptionFor
+            : undefined
+      }
+      immediate={takesCustomValues}
+      placeholder={`Search ${constantDef.label.toLowerCase()}...`}
+      aria-label={constantDef.label}
+      className={isModified ? '[&_[data-slot=control]]:border-yellow-500' : ''}
+    >
+      {(option: any) => (
+        <ComboboxOption key={option.id} value={option}>
+          <div className="flex items-center gap-3">
+            {/* Token logo if available */}
+            {option.metadata?.logo_uri && (
+              <img
+                src={option.metadata.logo_uri}
+                alt={option.metadata?.symbol || option.id}
+                className="h-5 w-5 rounded-full"
+                onError={(e) => {
+                  // Hide broken images
+                  (e.target as HTMLImageElement).style.display = 'none';
+                }}
+              />
+            )}
+            <ComboboxLabel>
+              <span className="font-medium">{option.metadata?.symbol || option.label || option.id?.toUpperCase()}</span>
+              {option.description && <span className="ml-2 text-zinc-400">{option.description}</span>}
+            </ComboboxLabel>
+          </div>
+        </ComboboxOption>
+      )}
+    </Combobox>
+  );
+};
 
 export default function ScenarioEditor({
   scenarioId = 'default',
@@ -2538,110 +2625,6 @@ export default function ScenarioEditor({
                                         ];
 
                                         if (constantRefProps.length === 0) return null;
-
-                                        // Token selector component using Catalyst Combobox
-                                        const TokenSelector = ({
-                                          constantDef,
-                                          fieldPath,
-                                          currentValue,
-                                          isModified,
-                                          takesCustomValues,
-                                          onValueChange,
-                                          acceptsTypedAddress,
-                                        }: {
-                                          constantDef: any;
-                                          fieldPath: string;
-                                          currentValue: string | number | undefined;
-                                          isModified: boolean;
-                                          takesCustomValues: boolean;
-                                          onValueChange: (value: string) => void;
-                                          acceptsTypedAddress: boolean;
-                                        }) => {
-                                          const { options, selectedOption } = resolveTokenSelectorOptions(
-                                            constantDef.options,
-                                            currentValue
-                                          );
-                                          // A typed value that names a catalog option (its value, symbol, label or
-                                          // address) picks that option; anything else is kept as a custom value.
-                                          const customOptionFor = (query: string) =>
-                                            findOptionByTypedValue(options, query) ? null : customValueOption(query);
-
-                                          return (
-                                            <Combobox
-                                              value={selectedOption}
-                                              onChange={(option: any) => {
-                                                if (option) {
-                                                  onValueChange(String(option.value));
-                                                }
-                                              }}
-                                              options={options}
-                                              displayValue={(option: any) => {
-                                                if (!option) return '';
-                                                // Display symbol from metadata if available
-                                                const symbol =
-                                                  option.metadata?.symbol || option.label || option.id?.toUpperCase();
-                                                return symbol;
-                                              }}
-                                              filter={(option: any, query: string) => {
-                                                const q = query.toLowerCase();
-                                                const symbol = (
-                                                  option.metadata?.symbol ||
-                                                  option.id ||
-                                                  ''
-                                                ).toLowerCase();
-                                                const label = (option.label || '').toLowerCase();
-                                                const description = (option.description || '').toLowerCase();
-                                                const value = String(option.value ?? '').toLowerCase();
-                                                return (
-                                                  symbol.includes(q) ||
-                                                  label.includes(q) ||
-                                                  description.includes(q) ||
-                                                  value.includes(q)
-                                                );
-                                              }}
-                                              customOption={
-                                                acceptsTypedAddress
-                                                  ? (query: string) => typedAccountOption(query, options)
-                                                  : takesCustomValues
-                                                    ? customOptionFor
-                                                    : undefined
-                                              }
-                                              immediate={takesCustomValues}
-                                              placeholder={`Search ${constantDef.label.toLowerCase()}...`}
-                                              aria-label={constantDef.label}
-                                              className={isModified ? '[&_[data-slot=control]]:border-yellow-500' : ''}
-                                            >
-                                              {(option: any) => (
-                                                <ComboboxOption key={option.id} value={option}>
-                                                  <div className="flex items-center gap-3">
-                                                    {/* Token logo if available */}
-                                                    {option.metadata?.logo_uri && (
-                                                      <img
-                                                        src={option.metadata.logo_uri}
-                                                        alt={option.metadata?.symbol || option.id}
-                                                        className="h-5 w-5 rounded-full"
-                                                        onError={(e) => {
-                                                          // Hide broken images
-                                                          (e.target as HTMLImageElement).style.display = 'none';
-                                                        }}
-                                                      />
-                                                    )}
-                                                    <ComboboxLabel>
-                                                      <span className="font-medium">
-                                                        {option.metadata?.symbol ||
-                                                          option.label ||
-                                                          option.id?.toUpperCase()}
-                                                      </span>
-                                                      {option.description && (
-                                                        <span className="ml-2 text-zinc-400">{option.description}</span>
-                                                      )}
-                                                    </ComboboxLabel>
-                                                  </div>
-                                                </ComboboxOption>
-                                              )}
-                                            </Combobox>
-                                          );
-                                        };
 
                                         return (
                                           <div className="mb-6 space-y-4 rounded-lg border border-zinc-600/50 bg-zinc-800/20 p-4">

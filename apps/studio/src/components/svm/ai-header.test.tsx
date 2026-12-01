@@ -99,6 +99,7 @@ describe('AIHeader', () => {
     expect(screen.getByText('Phoenix Price Shock')).toBeInTheDocument();
     expect(screen.getByText('Chainlink Price Crash')).toBeInTheDocument();
     expect(screen.getByText('HumidiFi Price Shock')).toBeInTheDocument();
+    expect(screen.getByText('PMM Arbitrage')).toBeInTheDocument();
   });
 
   it('renders example scenarios in a two-row scroller without a native scrollbar', () => {
