@@ -125,7 +125,6 @@ const ENABLED_PROTOCOLS = [
   'Pyth',
   'Chainlink',
   'Raydium',
-  'Drift',
   'Pump',
   'PumpSwap',
   'SolFi',
