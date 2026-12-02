@@ -12,6 +12,7 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={vi.fn()}
       />
     );
@@ -29,6 +30,7 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={onPumpSwapPriceShockSelect}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={vi.fn()}
       />
     );
@@ -46,6 +48,7 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={onPhoenixStateSelect}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={vi.fn()}
       />
     );
@@ -63,12 +66,31 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={onPmmFairValueSelect}
+        onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /PMM fair value/i }));
 
     expect(onPmmFairValueSelect).toHaveBeenCalledOnce();
+  });
+
+  it('opens the Whirlpool state preset', () => {
+    const onWhirlpoolStateSelect = vi.fn();
+
+    render(
+      <ScenarioPresets
+        onPumpGraduationSelect={vi.fn()}
+        onPumpSwapPriceShockSelect={vi.fn()}
+        onPhoenixStateSelect={vi.fn()}
+        onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={onWhirlpoolStateSelect}
+        onMeteoraStateSelect={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Whirlpool state/i }));
+
+    expect(onWhirlpoolStateSelect).toHaveBeenCalledOnce();
   });
 
   it('opens the Meteora state preset', () => {
@@ -80,6 +102,7 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={onMeteoraStateSelect}
       />
     );
