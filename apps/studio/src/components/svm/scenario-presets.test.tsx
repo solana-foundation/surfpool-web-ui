@@ -12,6 +12,7 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={vi.fn()}
+        onRaydiumStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Pump graduation/i }));
@@ -28,6 +29,7 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={onPumpSwapPriceShockSelect}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={vi.fn()}
+        onRaydiumStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /PumpSwap price shock/i }));
@@ -44,6 +46,7 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={onPhoenixStateSelect}
         onPmmFairValueSelect={vi.fn()}
+        onRaydiumStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Phoenix state/i }));
@@ -59,11 +62,29 @@ describe('ScenarioPresets', () => {
         onPumpGraduationSelect={vi.fn()}
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={vi.fn()}
+        onRaydiumStateSelect={vi.fn()}
         onPmmFairValueSelect={onPmmFairValueSelect}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /PMM fair value/i }));
 
     expect(onPmmFairValueSelect).toHaveBeenCalledOnce();
+  });
+
+  it('opens the Raydium state preset', () => {
+    const onRaydiumStateSelect = vi.fn();
+
+    render(
+      <ScenarioPresets
+        onPumpGraduationSelect={vi.fn()}
+        onPumpSwapPriceShockSelect={vi.fn()}
+        onPhoenixStateSelect={vi.fn()}
+        onRaydiumStateSelect={onRaydiumStateSelect}
+        onPmmFairValueSelect={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Raydium state/i }));
+
+    expect(onRaydiumStateSelect).toHaveBeenCalledOnce();
   });
 });
