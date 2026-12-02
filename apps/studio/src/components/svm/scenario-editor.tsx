@@ -1863,7 +1863,7 @@ export default function ScenarioEditor({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 100, opacity: 0 }}
             transition={{ duration: 0.3, ease: 'easeInOut' }}
-            className="pointer-events-none fixed left-1/2 z-50 w-[1120px] -translate-x-1/2"
+            className="pointer-events-none fixed left-1/2 z-50 w-[calc(100%-2rem)] max-w-[1120px] -translate-x-1/2"
             style={{ bottom: '16px' }}
           >
             <div className="pointer-events-auto flex flex-col gap-4">
@@ -1893,46 +1893,48 @@ export default function ScenarioEditor({
                   </div>
                 </div>
 
-                {/* Protocol Icons Grid - Single Row */}
-                <div className="flex justify-center gap-6">
-                  {protocolsLoading ? (
-                    <div className="text-sm text-zinc-500">Loading protocols...</div>
-                  ) : filteredProtocols.length === 0 ? (
-                    <div className="text-sm text-zinc-500">No protocols found</div>
-                  ) : (
-                    filteredProtocols.map((protocol) => {
-                      const iconSrc = getProtocolIcon(protocol.id, protocol.icon_url);
+                {/* Protocol Icons - one row, scrolled sideways when it is wider than the toolbox */}
+                <div className="overflow-x-auto py-2">
+                  <div className="mx-auto flex w-max gap-6 px-2">
+                    {protocolsLoading ? (
+                      <div className="text-sm text-zinc-500">Loading protocols...</div>
+                    ) : filteredProtocols.length === 0 ? (
+                      <div className="text-sm text-zinc-500">No protocols found</div>
+                    ) : (
+                      filteredProtocols.map((protocol) => {
+                        const iconSrc = getProtocolIcon(protocol.id, protocol.icon_url);
 
-                      return (
-                        <div
-                          key={protocol.id}
-                          className="group cursor-pointer"
-                          onClick={() => {
-                            setSelectedProtocol(protocol);
-                            setSelectedProduct(null);
-                            // With products, the panel asks which one before showing overrides
-                            if (protocol.products?.length) {
-                              setSelectedAction(null);
-                            } else if (protocol.actions.length > 0) {
-                              handleActionSelect(protocol.actions[0]);
-                            } else {
-                              setSelectedAction(null);
-                            }
-                            setShowProtocolPanel(true);
-                          }}
-                        >
-                          <div className="flex flex-col items-center gap-2">
-                            <div className="flex h-16 w-16 items-center justify-center transition-all group-hover:scale-110">
-                              <img src={iconSrc} alt={protocol.title} className="h-16 w-16" />
+                        return (
+                          <div
+                            key={protocol.id}
+                            className="group cursor-pointer"
+                            onClick={() => {
+                              setSelectedProtocol(protocol);
+                              setSelectedProduct(null);
+                              // With products, the panel asks which one before showing overrides
+                              if (protocol.products?.length) {
+                                setSelectedAction(null);
+                              } else if (protocol.actions.length > 0) {
+                                handleActionSelect(protocol.actions[0]);
+                              } else {
+                                setSelectedAction(null);
+                              }
+                              setShowProtocolPanel(true);
+                            }}
+                          >
+                            <div className="flex flex-col items-center gap-2">
+                              <div className="flex h-16 w-16 items-center justify-center transition-all group-hover:scale-110">
+                                <img src={iconSrc} alt={protocol.title} className="h-16 w-16" />
+                              </div>
+                              <span className="text-center text-xs font-medium text-zinc-400 transition-colors group-hover:text-zinc-100">
+                                {protocol.title}
+                              </span>
                             </div>
-                            <span className="text-center text-xs font-medium text-zinc-400 transition-colors group-hover:text-zinc-100">
-                              {protocol.title}
-                            </span>
                           </div>
-                        </div>
-                      );
-                    })
-                  )}
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               </motion.div>
 
