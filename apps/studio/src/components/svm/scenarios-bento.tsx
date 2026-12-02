@@ -36,6 +36,7 @@ import ScenarioCard from './scenario-card';
 import ScenarioDetailOverview from './scenario-detail-overview';
 import ScenarioPresets from './scenario-presets';
 import type { ScenarioBentoItem, ScenariosBentoProps } from './scenarios-bento.types';
+import WhirlpoolStateDialog from './whirlpool-state-dialog';
 
 const ScenarioEditor = dynamic(() => import('./scenario-editor').then((mod) => mod.default), {
   ssr: false,
@@ -65,6 +66,7 @@ export default function ScenariosBento({
   const [pumpSwapPriceShockDialogOpen, setPumpSwapPriceShockDialogOpen] = useState(false);
   const [phoenixStateDialogOpen, setPhoenixStateDialogOpen] = useState(false);
   const [pmmFairValueDialogOpen, setPmmFairValueDialogOpen] = useState(false);
+  const [whirlpoolStateDialogOpen, setWhirlpoolStateDialogOpen] = useState(false);
 
   // Sync scenarios when initialScenarios changes
   useEffect(() => {
@@ -223,6 +225,20 @@ export default function ScenariosBento({
     router.push(`/scenarios?id=${scenarioId}&tab=editor`);
   };
 
+  const handleOpenWhirlpoolStateDialog = () => {
+    setWhirlpoolStateDialogOpen(true);
+  };
+
+  const handleCloseWhirlpoolStateDialog = () => {
+    setWhirlpoolStateDialogOpen(false);
+  };
+
+  const handleWhirlpoolStateCreated = (scenarioId: string) => {
+    setWhirlpoolStateDialogOpen(false);
+    onRefresh?.();
+    router.push(`/scenarios?id=${scenarioId}&tab=editor`);
+  };
+
   // Update scenario
   const handleUpdateScenario = async (id: string, updates: Partial<Scenario>) => {
     const scenario = scenarios.find((s) => s.id === id);
@@ -367,6 +383,7 @@ export default function ScenariosBento({
             onPumpSwapPriceShockSelect={handleOpenPumpSwapPriceShockDialog}
             onPhoenixStateSelect={handleOpenPhoenixStateDialog}
             onPmmFairValueSelect={handleOpenPmmFairValueDialog}
+            onWhirlpoolStateSelect={handleOpenWhirlpoolStateDialog}
           />
         </>
       )}
@@ -484,6 +501,13 @@ export default function ScenariosBento({
         rpcUrl={rpcUrl}
         onClose={handleClosePmmFairValueDialog}
         onCreated={handlePmmFairValueCreated}
+      />
+      <WhirlpoolStateDialog
+        open={whirlpoolStateDialogOpen}
+        studioUrl={studioUrl}
+        rpcUrl={rpcUrl}
+        onClose={handleCloseWhirlpoolStateDialog}
+        onCreated={handleWhirlpoolStateCreated}
       />
     </div>
   );
