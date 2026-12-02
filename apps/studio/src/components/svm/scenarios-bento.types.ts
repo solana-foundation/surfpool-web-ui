@@ -56,6 +56,20 @@ export const exampleScenarios: ExampleScenario[] = [
     protocols: ['kamino', 'whirlpool'],
   },
   {
+    label: 'HumidiFi Price Shock',
+    prompt:
+      "Create an editable scenario on the HumidiFi SOL/USDC market where HumidiFi's price for SOL drops to $100, so swaps fill at that price. Prepare state only; do not build or execute a swap.",
+    icon: '💧',
+    protocols: ['humidifi'],
+  },
+  {
+    label: 'PMM Arbitrage',
+    prompt:
+      'SOL drops 5% on the Orca Whirlpool SOL/USDC pool while GoonFi still prices it at the old level, so buying SOL on Whirlpool and selling it to GoonFi is profitable',
+    icon: '⚖️',
+    protocols: ['goonfi', 'whirlpool'],
+  },
+  {
     label: 'SolFi Risk-Off',
     prompt:
       'Create an editable WSOL/USDC scenario where SOL crashes to $50, so the PMM becomes cautious about accumulating more SOL without completely leaving the market. It should keep serving small trades, buy SOL at a 1% discount, spend no more than 25 USDC on sellers, and continue selling SOL at its normal 0.1% spread. To achieve this, use the SolFi price override, apply a directional spread, and limit the USDC vault balance.',
@@ -109,6 +123,12 @@ export const exampleScenarios: ExampleScenario[] = [
       'Create an editable Phoenix price shock that drops the mark price of market <PASTE_MARKET_SYMBOL_OR_ADDRESS> by 10% from its current mark. Prepare state only; do not submit trades or liquidations.',
     icon: '📉',
     protocols: ['phoenix-eternal'],
+  },
+  {
+    label: 'Chainlink Price Crash',
+    prompt: "Crash SOL to $60 on Chainlink's SOL / USD data feed",
+    icon: '🔗',
+    protocols: ['chainlink'],
   },
   {
     label: 'Whirlpool Fee Spike',

@@ -1,5 +1,7 @@
 import { createTemplateScenario, fetchScenarioTemplates } from '@/lib/pmm-fair-value';
 import { BISONFI_FEATURED_MARKETS } from '@/lib/pmms/bisonfi';
+import { GOONFI_FEATURED_MARKETS } from '@/lib/pmms/goonfi';
+import { HUMIDIFI_FEATURED_MARKETS } from '@/lib/pmms/humidifi';
 import { SOLFI_FEATURED_MARKETS } from '@/lib/pmms/solfi';
 import { PublicKey } from '@solana/web3.js';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -271,6 +273,241 @@ describe('PmmFairValueDialog', () => {
     fireEvent.change(price, { target: { value: '0.000000000000000000000000001' } });
     fireEvent.click(createButton);
     expect(await screen.findByText('Price is too small for BisonFi')).toBeInTheDocument();
+    expect(createScenarioMock).not.toHaveBeenCalled();
+  });
+});
+
+const HUMIDIFI_PROGRAM = '9H6tua7jkLhdm3w8BvgpTn5LZNU7g4ZynDmCiNN3q6Rp';
+// A live WETH/USDC market that Studio does not feature, with its masked quote and base mint words.
+const HUMIDIFI_UNLISTED_MARKET = 'iAMtZieUtpLwB3dzWw8Fo3H3FPkMFy3ej52URusseR1';
+const MASKED_QUOTE_MINT = 'fec63e5dc433f1c1faa6493b2fded63577785d9355e141e0b965ba52c338fd65';
+const MASKED_BASE_MINT = '5ed95c2469e0fd205775694ebbaa6888fb31dedd06057ed9f8da940bbad3f7ac';
+
+const hexBytes = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16));
+const mintAccount = (decimals: number) => {
+  const data = new Uint8Array(82);
+  data[44] = decimals;
+  return { data: [base64(data), 'base64'] };
+};
+
+// A surfnet that serves one schema-8 HumidiFi market for getAccountInfo and its two mints for getMultipleAccounts.
+const stubHumidifiSurfnet = (owner: string) => {
+  const market = new Uint8Array(1728);
+  market.set([44, 90, 19, 124, 56, 111, 47, 150], 8);
+  market.set(hexBytes(MASKED_QUOTE_MINT), 384);
+  market.set(hexBytes(MASKED_BASE_MINT), 416);
+  market.set([8], 1720);
+  const fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
+    const { method } = JSON.parse(init.body);
+    const result =
+      method === 'getMultipleAccounts'
+        ? { value: [mintAccount(8), mintAccount(6)] }
+        : { value: { owner, data: [base64(market), 'base64'] } };
+    return { ok: true, json: async () => ({ result }) };
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+};
+
+describe('PmmFairValueDialog with HumidiFi', () => {
+  beforeEach(() => {
+    fetchTemplatesMock.mockResolvedValue([{ id: 'humidifi-price' }]);
+  });
+
+  it('lists HumidiFi and its featured markets', async () => {
+    renderDialog();
+
+    expect(await screen.findByLabelText('Price of SOL in USDC')).toHaveValue('100');
+    expect(optionNames('PMM protocol')).toEqual(['HumidiFi']);
+    expect(marketNames()).toEqual(['SOL / USDC', 'PENGU / USDC', 'WET / USDC', 'PUMP / USDC']);
+  });
+
+  it('posts the fair value for the selected market', async () => {
+    const onCreated = vi.fn();
+    createScenarioMock.mockResolvedValue({ id: 'scenario-id' });
+    renderDialog(onCreated);
+
+    await screen.findByLabelText('Price of SOL in USDC');
+    fireEvent.change(screen.getByLabelText('PMM market'), { target: { value: 'wet' } });
+    fireEvent.click(screen.getByRole('button', { name: 'WET / USDC' }));
+    fireEvent.change(screen.getByLabelText('Price of WET in USDC'), { target: { value: '0.35' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create scenario' }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('scenario-id'));
+    const [, scenario] = createScenarioMock.mock.calls[0] as [string, { overrides: any[]; tags: string[] }];
+    const [price] = scenario.overrides;
+    expect(scenario.tags).toEqual(['humidifi', 'pmm', 'fair-value']);
+    expect(scenario.overrides).toHaveLength(1);
+    expect(price).toMatchObject({
+      templateId: 'humidifi-price',
+      account: { pubkey: HUMIDIFI_FEATURED_MARKETS[2].market },
+      fetchBeforeUse: true,
+    });
+    expect(String(price.values.fair_value)).toBe('98516241848729');
+  });
+
+  it('reads a typed market address the featured list does not offer, unmasking its mints', async () => {
+    const onCreated = vi.fn();
+    createScenarioMock.mockResolvedValue({ id: 'scenario-id' });
+    const fetchMock = stubHumidifiSurfnet(HUMIDIFI_PROGRAM);
+    renderDialog(onCreated);
+
+    await screen.findByLabelText('Price of SOL in USDC');
+    fireEvent.change(screen.getByLabelText('PMM market'), { target: { value: HUMIDIFI_UNLISTED_MARKET } });
+    fireEvent.click(screen.getByRole('button', { name: `Custom · ${HUMIDIFI_UNLISTED_MARKET}` }));
+    await screen.findByLabelText('Price of 7vfCXTUX⋯b963voxs in USDC');
+    fireEvent.click(screen.getByRole('button', { name: 'Create scenario' }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('scenario-id'));
+    expect(fetchMock.mock.calls[0][0]).toBe('http://rpc');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).params[0]).toEqual([
+      '7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs',
+      USDC,
+    ]);
+    const [, scenario] = createScenarioMock.mock.calls[0] as [string, { name: string; overrides: any[] }];
+    expect(scenario.name).toBe('HumidiFi 7vfCXTUX⋯b963voxs / USDC fair value 100');
+    expect(scenario.overrides[0]).toMatchObject({
+      templateId: 'humidifi-price',
+      account: { pubkey: HUMIDIFI_UNLISTED_MARKET },
+    });
+    expect(String(scenario.overrides[0].values.fair_value)).toBe('281474976710656');
+    expect(scenario.overrides).toHaveLength(1);
+  });
+
+  it('refuses a typed address that is not a HumidiFi market', async () => {
+    stubHumidifiSurfnet('11111111111111111111111111111111');
+    renderDialog();
+
+    await screen.findByLabelText('Price of SOL in USDC');
+    fireEvent.change(screen.getByLabelText('PMM market'), { target: { value: HUMIDIFI_UNLISTED_MARKET } });
+    fireEvent.click(screen.getByRole('button', { name: `Custom · ${HUMIDIFI_UNLISTED_MARKET}` }));
+
+    expect(await screen.findByText(`${HUMIDIFI_UNLISTED_MARKET} is not a HumidiFi market account`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create scenario' })).toBeDisabled();
+  });
+
+  it("refuses a price too small for the market's decimals", async () => {
+    renderDialog();
+
+    const price = await screen.findByLabelText('Price of SOL in USDC');
+    fireEvent.change(price, { target: { value: '0.0000000000001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create scenario' }));
+
+    expect(await screen.findByText("Price is too small for this market's decimals")).toBeInTheDocument();
+    expect(createScenarioMock).not.toHaveBeenCalled();
+  });
+});
+
+const GOONFI_PROGRAM = 'goonuddtQRrWqqn5nFyczVKaie28f3kDkHWkHtURSLE';
+const GOONFI_UNLISTED_MARKET = 'DoKKUBzWcv6TYg3vr6kvVzvadnibieYctse6oD6d7Hxs';
+const GOONFI_UNLISTED_ORACLE = 'cGfHiC6Kgg3FpFZvgwGcswsCRtp4aBP2fzuXRQPizuN';
+const GOONFI_JUP_USDC = GOONFI_FEATURED_MARKETS[2];
+
+// A surfnet that serves one tagged GoonFi market account for getAccountInfo.
+const stubGoonfiSurfnet = (owner: string) => {
+  const data = new Uint8Array(2048);
+  data.set([48, 188, 47, 53, 52, 88, 50, 154], 0);
+  data.set(new Uint8Array(32).fill(1), 80);
+  data.set(new PublicKey(USDC).toBytes(), 112);
+  data.set(new Uint8Array(32).fill(9), 208);
+  const accountData = base64(data);
+  const fetchMock = vi.fn(async (_url: string, _init: { body: string }) => ({
+    ok: true,
+    json: async () => ({ result: { value: { owner, data: [accountData, 'base64'] } } }),
+  }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+};
+
+describe('PmmFairValueDialog with GoonFi', () => {
+  beforeEach(() => {
+    fetchTemplatesMock.mockResolvedValue([{ id: 'goonfi-reference-band' }]);
+  });
+
+  it('lists GoonFi and its featured markets', async () => {
+    renderDialog();
+
+    expect(await screen.findByLabelText('Price of SOL in USDC')).toHaveValue('100');
+    expect(optionNames('PMM protocol')).toEqual(['GoonFi']);
+    expect(marketNames()).toEqual(['SOL / USDC', 'HYPE / USDC', 'JUP / USDC', 'PUMP / USDC']);
+  });
+
+  it('posts the oracle quote and the reference band, which keeps the oracle alive, for the selected market', async () => {
+    const onCreated = vi.fn();
+    createScenarioMock.mockResolvedValue({ id: 'scenario-id' });
+    renderDialog(onCreated);
+
+    await screen.findByLabelText('Price of SOL in USDC');
+    fireEvent.change(screen.getByLabelText('PMM market'), { target: { value: 'jup' } });
+    fireEvent.click(screen.getByRole('button', { name: 'JUP / USDC' }));
+    fireEvent.change(screen.getByLabelText('Price of JUP in USDC'), { target: { value: '1.0001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create scenario' }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('scenario-id'));
+    const [, scenario] = createScenarioMock.mock.calls[0] as [string, { overrides: any[]; tags: string[] }];
+    const [price, band] = scenario.overrides;
+    expect(scenario.overrides).toHaveLength(2);
+    expect(scenario.tags).toEqual(['goonfi', 'pmm', 'fair-value']);
+    expect(price).toMatchObject({
+      templateId: 'goonfi-price',
+      account: { pubkey: GOONFI_JUP_USDC.oracle },
+      fetchBeforeUse: true,
+    });
+    expect(String(price.values.bid_price_x1e6)).toBe('1000100');
+    expect(String(price.values.ask_price_x1e6)).toBe('1000100');
+    expect(band).toMatchObject({ templateId: 'goonfi-reference-band', account: { pubkey: GOONFI_JUP_USDC.market } });
+    expect(String(band.values.reference_price_a_x1e6)).toBe('1000100');
+    expect(String(band.values.reference_price_b_x1e6)).toBe('1000100');
+    expect(band.values.oracle).toBe(GOONFI_JUP_USDC.oracle);
+  });
+
+  it('reads a typed market address the featured list does not offer and targets its oracle', async () => {
+    const onCreated = vi.fn();
+    createScenarioMock.mockResolvedValue({ id: 'scenario-id' });
+    const fetchMock = stubGoonfiSurfnet(GOONFI_PROGRAM);
+    renderDialog(onCreated);
+
+    await screen.findByLabelText('Price of SOL in USDC');
+    fireEvent.change(screen.getByLabelText('PMM market'), { target: { value: GOONFI_UNLISTED_MARKET } });
+    fireEvent.click(screen.getByRole('button', { name: `Custom · ${GOONFI_UNLISTED_MARKET}` }));
+    await screen.findByLabelText('Price of 4vJ9JU1b⋯4P3bkLKi in USDC');
+    fireEvent.click(screen.getByRole('button', { name: 'Create scenario' }));
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith('scenario-id'));
+    expect(fetchMock.mock.calls[0][0]).toBe('http://rpc');
+    const [, scenario] = createScenarioMock.mock.calls[0] as [string, { name: string; overrides: any[] }];
+    expect(scenario.name).toBe('GoonFi 4vJ9JU1b⋯4P3bkLKi / USDC fair value 100');
+    expect(scenario.overrides[0]).toMatchObject({
+      templateId: 'goonfi-price',
+      account: { pubkey: GOONFI_UNLISTED_ORACLE },
+    });
+    expect(scenario.overrides[1]).toMatchObject({
+      templateId: 'goonfi-reference-band',
+      account: { pubkey: GOONFI_UNLISTED_MARKET },
+      values: { oracle: GOONFI_UNLISTED_ORACLE },
+    });
+  });
+
+  it('refuses a typed address that is not a GoonFi market', async () => {
+    stubGoonfiSurfnet('11111111111111111111111111111111');
+    renderDialog();
+
+    await screen.findByLabelText('Price of SOL in USDC');
+    fireEvent.change(screen.getByLabelText('PMM market'), { target: { value: GOONFI_UNLISTED_MARKET } });
+    fireEvent.click(screen.getByRole('button', { name: `Custom · ${GOONFI_UNLISTED_MARKET}` }));
+
+    expect(await screen.findByText(`${GOONFI_UNLISTED_MARKET} is not a GoonFi market account`)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create scenario' })).toBeDisabled();
+  });
+
+  it('refuses a price with more decimals than the market supports without posting', async () => {
+    renderDialog();
+
+    const price = await screen.findByLabelText('Price of SOL in USDC');
+    fireEvent.change(price, { target: { value: '0.0000001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create scenario' }));
+
+    expect(await screen.findByText('Price has more decimals than this market supports, at most 6')).toBeInTheDocument();
     expect(createScenarioMock).not.toHaveBeenCalled();
   });
 });
