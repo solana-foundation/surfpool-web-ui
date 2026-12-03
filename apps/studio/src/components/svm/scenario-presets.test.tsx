@@ -12,6 +12,8 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
         onRaydiumStateSelect={vi.fn()}
       />
     );
@@ -29,6 +31,8 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={onPumpSwapPriceShockSelect}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
         onRaydiumStateSelect={vi.fn()}
       />
     );
@@ -46,6 +50,8 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={onPhoenixStateSelect}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
         onRaydiumStateSelect={vi.fn()}
       />
     );
@@ -64,11 +70,51 @@ describe('ScenarioPresets', () => {
         onPhoenixStateSelect={vi.fn()}
         onRaydiumStateSelect={vi.fn()}
         onPmmFairValueSelect={onPmmFairValueSelect}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /PMM fair value/i }));
 
     expect(onPmmFairValueSelect).toHaveBeenCalledOnce();
+  });
+
+  it('opens the Whirlpool state preset', () => {
+    const onWhirlpoolStateSelect = vi.fn();
+
+    render(
+      <ScenarioPresets
+        onPumpGraduationSelect={vi.fn()}
+        onPumpSwapPriceShockSelect={vi.fn()}
+        onPhoenixStateSelect={vi.fn()}
+        onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={onWhirlpoolStateSelect}
+        onMeteoraStateSelect={vi.fn()}
+        onRaydiumStateSelect={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Whirlpool state/i }));
+
+    expect(onWhirlpoolStateSelect).toHaveBeenCalledOnce();
+  });
+
+  it('opens the Meteora state preset', () => {
+    const onMeteoraStateSelect = vi.fn();
+
+    render(
+      <ScenarioPresets
+        onPumpGraduationSelect={vi.fn()}
+        onPumpSwapPriceShockSelect={vi.fn()}
+        onPhoenixStateSelect={vi.fn()}
+        onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={onMeteoraStateSelect}
+        onRaydiumStateSelect={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Meteora state/i }));
+
+    expect(onMeteoraStateSelect).toHaveBeenCalledOnce();
   });
 
   it('opens the Raydium state preset', () => {
@@ -81,6 +127,8 @@ describe('ScenarioPresets', () => {
         onPhoenixStateSelect={vi.fn()}
         onRaydiumStateSelect={onRaydiumStateSelect}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Raydium state/i }));
