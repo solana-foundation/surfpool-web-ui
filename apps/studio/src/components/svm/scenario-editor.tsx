@@ -2102,7 +2102,12 @@ export default function ScenarioEditor({
                                       {templateHasKeepAlive && (
                                         <>
                                           <label className="text-sm text-zinc-400">Keep alive</label>
-                                          <Switch checked={keepAlive} onChange={setKeepAlive} color="purple" />
+                                          <Switch
+                                            aria-label="Keep alive"
+                                            checked={keepAlive}
+                                            onChange={setKeepAlive}
+                                            color="purple"
+                                          />
                                         </>
                                       )}
                                     </div>
