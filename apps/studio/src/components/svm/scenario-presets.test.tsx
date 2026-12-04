@@ -14,6 +14,7 @@ describe('ScenarioPresets', () => {
         onPmmFairValueSelect={vi.fn()}
         onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={vi.fn()}
+        onPancakeswapStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Pump graduation/i }));
@@ -32,6 +33,7 @@ describe('ScenarioPresets', () => {
         onPmmFairValueSelect={vi.fn()}
         onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={vi.fn()}
+        onPancakeswapStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /PumpSwap price shock/i }));
@@ -50,6 +52,7 @@ describe('ScenarioPresets', () => {
         onPmmFairValueSelect={vi.fn()}
         onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={vi.fn()}
+        onPancakeswapStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Phoenix state/i }));
@@ -65,6 +68,7 @@ describe('ScenarioPresets', () => {
         onPumpGraduationSelect={vi.fn()}
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={vi.fn()}
+        onPancakeswapStateSelect={vi.fn()}
         onPmmFairValueSelect={onPmmFairValueSelect}
         onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={vi.fn()}
@@ -86,6 +90,7 @@ describe('ScenarioPresets', () => {
         onPmmFairValueSelect={vi.fn()}
         onWhirlpoolStateSelect={onWhirlpoolStateSelect}
         onMeteoraStateSelect={vi.fn()}
+        onPancakeswapStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Whirlpool state/i }));
@@ -104,10 +109,30 @@ describe('ScenarioPresets', () => {
         onPmmFairValueSelect={vi.fn()}
         onWhirlpoolStateSelect={vi.fn()}
         onMeteoraStateSelect={onMeteoraStateSelect}
+        onPancakeswapStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Meteora state/i }));
 
     expect(onMeteoraStateSelect).toHaveBeenCalledOnce();
+  });
+
+  it('opens the PancakeSwap state preset', () => {
+    const onPancakeswapStateSelect = vi.fn();
+
+    render(
+      <ScenarioPresets
+        onPumpGraduationSelect={vi.fn()}
+        onPumpSwapPriceShockSelect={vi.fn()}
+        onPhoenixStateSelect={vi.fn()}
+        onPancakeswapStateSelect={onPancakeswapStateSelect}
+        onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /PancakeSwap state/i }));
+
+    expect(onPancakeswapStateSelect).toHaveBeenCalledOnce();
   });
 });
