@@ -73,6 +73,9 @@ describe('PancakeswapStateDialog', () => {
 
     fireEvent.change(screen.getByLabelText('State goal'), { target: { value: 'fee-tier' } });
     expect(screen.getByLabelText('PancakeSwap CLMM pool')).toHaveValue('');
+    expect(screen.getByLabelText('New fee in basis points')).toHaveAccessibleDescription(
+      'The fee tier is shared: every pool on it gets the new fee.'
+    );
     expect(screen.getByRole('button', { name: 'Create scenario' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText('PancakeSwap CLMM pool'), {
       target: { value: 'DJNtGuBGEQiUCWE8F981M2C3ZghZt2XLD8f2sQdZ6rsZ' },

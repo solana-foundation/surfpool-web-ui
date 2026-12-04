@@ -33,10 +33,12 @@ interface PancakeswapStateDialogProps {
 type FieldProps = Omit<ComponentProps<typeof Input>, 'onChange'> & {
   id: string;
   label: string;
+  hint?: string;
   onChange: (value: string) => void;
 };
 
-function Field({ label, onChange, ...inputProps }: FieldProps) {
+function Field({ label, hint, onChange, ...inputProps }: FieldProps) {
+  const hintId = `${inputProps.id}-hint`;
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value);
 
   return (
@@ -44,7 +46,12 @@ function Field({ label, onChange, ...inputProps }: FieldProps) {
       <label htmlFor={inputProps.id} className={LABEL_CLASS}>
         {label}
       </label>
-      <Input {...inputProps} onChange={handleChange} />
+      <Input {...inputProps} aria-describedby={hint ? hintId : undefined} onChange={handleChange} />
+      {!!hint && (
+        <p id={hintId} className="mt-1.5 text-xs text-zinc-500">
+          {hint}
+        </p>
+      )}
     </div>
   );
 }
@@ -160,6 +167,7 @@ export default function PancakeswapStateDialog({
               label="New fee (bps)"
               aria-label="New fee in basis points"
               placeholder="25 = 0.25%"
+              hint="The fee tier is shared: every pool on it gets the new fee."
               value={feeBps}
               onChange={handleFeeBpsChange}
               disabled={isCreating}
