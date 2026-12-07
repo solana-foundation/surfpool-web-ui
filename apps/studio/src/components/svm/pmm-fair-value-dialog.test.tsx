@@ -290,13 +290,13 @@ const mintAccount = (decimals: number) => {
   return { data: [base64(data), 'base64'] };
 };
 
-// A surfnet that serves one schema-8 HumidiFi market for getAccountInfo and its two mints for getMultipleAccounts.
-const stubHumidifiSurfnet = (owner: string) => {
+// A surfnet that serves one HumidiFi market of `schema` for getAccountInfo and its two mints for getMultipleAccounts.
+const stubHumidifiSurfnet = (owner: string, schema = 8) => {
   const market = new Uint8Array(1728);
   market.set([44, 90, 19, 124, 56, 111, 47, 150], 8);
   market.set(hexBytes(MASKED_QUOTE_MINT), 384);
   market.set(hexBytes(MASKED_BASE_MINT), 416);
-  market.set([8], 1720);
+  market.set([schema], 1720);
   const fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
     const { method } = JSON.parse(init.body);
     const result =
@@ -384,6 +384,20 @@ describe('PmmFairValueDialog with HumidiFi', () => {
 
     expect(await screen.findByText(`${HUMIDIFI_UNLISTED_MARKET} is not a HumidiFi market account`)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Create scenario' })).toBeDisabled();
+  });
+
+  it.each([
+    [9, null],
+    [5, `${HUMIDIFI_UNLISTED_MARKET} is not a HumidiFi market account`],
+  ])('reads a typed market of a schema the templates are proven on only (schema %i)', async (schema, refusal) => {
+    stubHumidifiSurfnet(HUMIDIFI_PROGRAM, schema);
+    renderDialog();
+
+    await screen.findByLabelText('Price of SOL in USDC');
+    fireEvent.change(screen.getByLabelText('PMM market'), { target: { value: HUMIDIFI_UNLISTED_MARKET } });
+    fireEvent.click(screen.getByRole('button', { name: `Custom · ${HUMIDIFI_UNLISTED_MARKET}` }));
+
+    expect(await screen.findByText(refusal ?? 'Price of 7vfCXTUX⋯b963voxs in USDC')).toBeInTheDocument();
   });
 
   it("refuses a price too small for the market's decimals", async () => {

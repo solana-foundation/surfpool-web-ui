@@ -11,15 +11,15 @@ export const HUMIDIFI_FEATURED_MARKETS = [
   {
     id: 'sol-usdc',
     label: 'SOL / USDC',
-    market: 'FksffEqnBRixYGR791Qw2MgdU7zNCpHVFYBL4Fa4qVuH',
+    market: '8sKQHfjNhvmAw94PhfvfMcytmqW6jmxvwieYyzXCCPu',
     baseSymbol: 'SOL',
     baseMint: 'So11111111111111111111111111111111111111112',
     baseDecimals: 9,
-    baseVault: 'C3FzbX9n1YD2dow2dCmEv5uNyyf22Gb3TLAEqGBhw5fY',
+    baseVault: 'H292B1VbSvD6GuUmSvUvfQstg1Acfzog796uQ7d1ccCw',
     quoteSymbol: 'USDC',
     quoteMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
     quoteDecimals: 6,
-    quoteVault: '3RWFAQBRkNGq7CMGcTLK3kXDgFTe9jgMeFYqk8nHwcWh',
+    quoteVault: 'A3C9xwv4Hfx92M5HQpxUiibSqCa5pYhD2kTwnU5fEPq',
   },
   {
     id: 'pengu-usdc',
@@ -131,7 +131,8 @@ export function humidifiFairValue(price: string, baseDecimals: number, quoteDeci
 const HUMIDIFI_PROGRAM = '9H6tua7jkLhdm3w8BvgpTn5LZNU7g4ZynDmCiNN3q6Rp';
 const HUMIDIFI_MARKET_SIZE = 1728;
 const HUMIDIFI_MARKET_TAG = [44, 90, 19, 124, 56, 111, 47, 150];
-const HUMIDIFI_SCHEMA_8 = [8, 0, 0, 0, 0, 0, 0, 0];
+// The version word at byte 1720 of the schemas the templates are proven on.
+const HUMIDIFI_SCHEMAS = [8, 9].map((version) => [version, 0, 0, 0, 0, 0, 0, 0]);
 // HumidiFi XORs each little-endian 8-byte word of a stored pubkey with its own fixed key.
 const HUMIDIFI_PUBKEY_MASK = ['fb5ce87aae443c38', '04a2178451bac3c7', '04a1178751b9c3c6', '04a0178651b8c3c5'].flatMap(
   (word) => (word.match(/../g) ?? []).reverse().map((byte) => parseInt(byte, 16))
@@ -162,7 +163,7 @@ export async function readHumidifiMarket(
     value.owner !== HUMIDIFI_PROGRAM ||
     data.length !== HUMIDIFI_MARKET_SIZE ||
     !hasBytes(data, 8, HUMIDIFI_MARKET_TAG) ||
-    !hasBytes(data, 1720, HUMIDIFI_SCHEMA_8)
+    !HUMIDIFI_SCHEMAS.some((schema) => hasBytes(data, 1720, schema))
   ) {
     throw new Error(`${address} is not a HumidiFi market account`);
   }
