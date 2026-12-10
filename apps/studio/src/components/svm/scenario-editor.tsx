@@ -774,17 +774,22 @@ export default function ScenarioEditor({
   };
 
   // Register IDL and fetch account data when an action is selected
-  const handleActionSelect = async (action: Action, accountPubkey?: string) => {
+  const handleActionSelect = async (action: Action, accountPubkey?: string, pickedInOverride = false) => {
     const requestId = ++accountRequestRef.current;
     setSelectedAction(action);
-    setAccountData({});
     const picker = accountPickerFor(action.template);
     const readsPastedAccount = !!accountPubkey && picker === PASTED_ACCOUNT;
+    // An account picked in the open override keeps the override's switch, and a retry of the same account
+    // keeps its fields too, so the edits of a reopened override outlive a failed read.
+    const keepsFields = pickedInOverride && accountPubkey === selectedAccountPubkey;
     setSelectedAccountPubkey(picker ? (accountPubkey ?? '') : '');
     setSelectedAccountIssue(null);
-    setModifiedFields(new Set()); // Clear modified fields when loading new action
-    setArrayEntryIndex({});
-    setFetchBeforeUse(false); // Reset fetch before use toggle
+    if (!keepsFields) {
+      setAccountData({});
+      setModifiedFields(new Set()); // Clear modified fields when loading new action
+      setArrayEntryIndex({});
+    }
+    if (!pickedInOverride) setFetchBeforeUse(false); // Reset fetch before use toggle
 
     // Without an IDL, as on raw-layout templates, only a pasted account is read: nothing is decoded,
     // but the read checks that the account exists.
@@ -867,7 +872,7 @@ export default function ScenarioEditor({
         // Populate accountData with the parsed data
         const parsed = account.data.parsed;
         logger.log('📊 Parsed account data:', parsed);
-        setAccountData(parsed);
+        setAccountData(keepsFields ? (previous) => ({ ...parsed, ...previous }) : parsed);
       }
 
       setLoadingAccountData(false);
@@ -881,13 +886,9 @@ export default function ScenarioEditor({
 
   // Reads a pasted account: the read fills the fields and pulls the account into the local VM, without
   // which Play skips the override. Picking the address already read keeps the edits.
-  const readPastedAccount = async (pubkey: string) => {
+  const readPastedAccount = (pubkey: string) => {
     if (!selectedAction || (pubkey === selectedAccountPubkey && !selectedAccountIssue)) return;
-    const keptFetchBeforeUse = fetchBeforeUse;
-    const loading = handleActionSelect(selectedAction, pubkey);
-    const requestId = accountRequestRef.current;
-    await loading;
-    if (requestId === accountRequestRef.current) setFetchBeforeUse(keptFetchBeforeUse);
+    handleActionSelect(selectedAction, pubkey, true);
   };
 
   // Picks the account a featured-account template writes, and fills the inputs the template declares

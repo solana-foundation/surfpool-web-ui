@@ -551,6 +551,56 @@ it('keeps an override off a pasted account the RPC could not read, until a read 
   expect(saveButton()).toBeEnabled();
 });
 
+it('keeps the saved edits of a reopened override when the read of its account is retried', async () => {
+  mockTraderAccount(typedAccountTemplate);
+  const reply = fetchMock.getMockImplementation()!;
+  let failed = false;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const pubkey = url === 'http://rpc' ? JSON.parse(`${init?.body}`).params[0] : undefined;
+    if (pubkey === TRADER && !failed) {
+      failed = true;
+      throw new Error('network down');
+    }
+    return reply(url, init);
+  });
+  const values = { 'traderState.quoteLotCollateral': 5 };
+  const saved = {
+    ...stepAction(typedAccountTemplate, { pubkey: TRADER }, values),
+    modifiedFields: Object.keys(values),
+  };
+  renderEditor(saved);
+  fireEvent.click(await screen.findByTitle(`Phoenix Eternal: ${typedAccountTemplate.name}`));
+  fireEvent.click(await screen.findByText(typedAccountTemplate.name));
+
+  expect(await screen.findByText(UNREADABLE)).toBeInTheDocument();
+  expect(collateral()).toHaveValue(5);
+
+  chooseAccount(TRADER);
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+  expect(collateral()).toHaveValue(5);
+  expect((await savedOverride()).values).toEqual(values);
+});
+
+it('keeps a "Fetch before use" choice made while the pasted account is read', async () => {
+  await pickTypedAccountTemplate();
+  const reply = fetchMock.getMockImplementation()!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const pubkey = url === 'http://rpc' ? JSON.parse(`${init?.body}`).params[0] : undefined;
+    if (pubkey === TRADER) await held;
+    return reply(url, init);
+  });
+
+  chooseAccount(TRADER);
+  fireEvent.click(screen.getByRole('checkbox'));
+  release();
+  await waitFor(() => expect(collateral()).toHaveValue(42));
+  expect((await savedOverride('Add to Selected Slot')).fetchBeforeUse).toBeTruthy();
+});
+
 it('checks that a pasted account of a template without an IDL exists, without decoding it', async () => {
   await pickTypedAccountTemplate({
     ...typedAccountTemplate,
