@@ -1,7 +1,12 @@
 'use client';
 
 import { useAppConfig } from '@/hooks/use-app-config';
-import { featuredAccountInputs, getFeaturedAccounts, resolveFeaturedAccount } from '@/lib/featured-accounts';
+import {
+  featuredAccountInputs,
+  getFeaturedAccounts,
+  resolveFeaturedAccount,
+  type FeaturedAccounts,
+} from '@/lib/featured-accounts';
 import { getProtocolIcon } from '@/lib/protocol-icons';
 import {
   fetchDynamicRefOptions,
@@ -164,6 +169,31 @@ const PAUSED_CLOCK_WARNING =
 const leavesAccountToOverride = (address: any) =>
   !!address && typeof address === 'object' && !address.pda && !(address.pubkey || address.address || address.value);
 
+// A template that names no account, and has no accounts to offer, takes a pasted address in the account picker.
+const PASTED_ACCOUNT: FeaturedAccounts = {
+  label: 'Account',
+  description: 'The account this override changes. Paste its address.',
+  options: [],
+};
+
+const accountPickerFor = (template: any): FeaturedAccounts | undefined =>
+  getFeaturedAccounts(template?.id) ?? (leavesAccountToOverride(template?.address) ? PASTED_ACCOUNT : undefined);
+
+// A template with an account picker saves the picked account; any other template keeps its own address.
+const overrideAccount = (template: any, pubkey: string) =>
+  accountPickerFor(template) === PASTED_ACCOUNT
+    ? { pubkey }
+    : resolveFeaturedAccount(template?.id, template?.address, pubkey);
+
+type AccountIssue = 'missing' | 'foreign' | 'unverified';
+
+const accountIssueText = (issue: AccountIssue, protocol?: string) =>
+  ({
+    missing: 'No account at this address.',
+    foreign: `Not a ${protocol} account.`,
+    unverified: 'Could not read this account. Pick it again to retry.',
+  })[issue];
+
 // Token selector component using Catalyst Combobox. It lives at module scope: declared inside the
 // editor's render it would be a new component type on every render, so React would remount it,
 // dropping its search state and the options a click is aimed at.
@@ -266,6 +296,7 @@ export default function ScenarioEditor({
   const [selectedAction, setSelectedAction] = useState<Action | null>(null);
   const [accountData, setAccountData] = useState<Record<string, any>>({});
   const [selectedAccountPubkey, setSelectedAccountPubkey] = useState('');
+  const [selectedAccountIssue, setSelectedAccountIssue] = useState<AccountIssue | null>(null);
   const [modifiedFields, setModifiedFields] = useState<Set<string>>(new Set());
   // Which entry of an array field the user is editing, keyed by the array's path. Templates declare
   // one example index (Scope declares `prices.0.*`), but the entry you actually want differs per
@@ -279,8 +310,8 @@ export default function ScenarioEditor({
   const [mouseX, setMouseX] = useState<number | null>(null);
   const [hasAnimated, setHasAnimated] = useState<Set<string>>(new Set());
   const initializedRef = useRef(false);
-  const featuredAccounts = getFeaturedAccounts(selectedAction?.template?.id);
-  const isAddressSelectionMissing = Boolean(featuredAccounts && selectedAccountPubkey.trim() === '');
+  const accountPicker = accountPickerFor(selectedAction?.template);
+  const isAddressSelectionMissing = Boolean(accountPicker && selectedAccountPubkey.trim() === '');
   const [currentPlaybackSlot, setCurrentPlaybackSlot] = useState<number>(0);
   const [playClock, setPlayClock] = useState<PlayClock>('running');
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
@@ -743,16 +774,27 @@ export default function ScenarioEditor({
   };
 
   // Register IDL and fetch account data when an action is selected
-  const handleActionSelect = async (action: Action, accountPubkey?: string) => {
+  const handleActionSelect = async (action: Action, accountPubkey?: string, pickedInOverride = false) => {
     const requestId = ++accountRequestRef.current;
     setSelectedAction(action);
-    setAccountData({});
-    setSelectedAccountPubkey(getFeaturedAccounts(action.template?.id) ? (accountPubkey ?? '') : '');
-    setModifiedFields(new Set()); // Clear modified fields when loading new action
-    setArrayEntryIndex({});
-    setFetchBeforeUse(false); // Reset fetch before use toggle
+    const picker = accountPickerFor(action.template);
+    const readsPastedAccount = !!accountPubkey && picker === PASTED_ACCOUNT;
+    // An account picked in the open override keeps the override's switch, and a retry of the same account
+    // keeps its fields too, so the edits of a reopened override outlive a failed read.
+    const keepsFields = pickedInOverride && accountPubkey === selectedAccountPubkey;
+    setSelectedAccountPubkey(picker ? (accountPubkey ?? '') : '');
+    setSelectedAccountIssue(null);
+    if (!keepsFields) {
+      setAccountData({});
+      setModifiedFields(new Set()); // Clear modified fields when loading new action
+      setArrayEntryIndex({});
+    }
+    if (!pickedInOverride) setFetchBeforeUse(false); // Reset fetch before use toggle
 
-    if (!action.template?.idl || !action.template?.address) {
+    // Without an IDL, as on raw-layout templates, only a pasted account is read: nothing is decoded,
+    // but the read checks that the account exists.
+    const hasIdl = !!action.template?.idl;
+    if (!action.template?.address || (!hasIdl && !readsPastedAccount)) {
       console.warn('Action template missing IDL or address');
       setLoadingAccountData(false);
       return;
@@ -774,6 +816,10 @@ export default function ScenarioEditor({
       }
       // A PDA template, or one that leaves the account to the override, reads the saved account.
       if (accountPubkey && !addressString) addressString = accountPubkey;
+      if (!addressString && picker === PASTED_ACCOUNT) {
+        setLoadingAccountData(false);
+        return;
+      }
 
       // Step 1: Fetch account info, parsed as JSON when the template edits account fields
       logger.log('🔍 Fetching account info for address:', addressString);
@@ -794,7 +840,7 @@ export default function ScenarioEditor({
         method: 'getAccountInfo',
         params: [
           addressString,
-          inputsOnly
+          inputsOnly || !hasIdl
             ? { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 0 } }
             : { commitment: 'confirmed', encoding: 'jsonParsed' },
         ],
@@ -812,18 +858,37 @@ export default function ScenarioEditor({
       logger.log('✅ Account info received:', accountInfoData);
       if (requestId !== accountRequestRef.current) return;
 
-      if (accountInfoData.result?.value?.data?.parsed) {
+      const account = accountInfoData.result?.value;
+      let issue: AccountIssue | null = null;
+      if (readsPastedAccount) {
+        const programId = action.template.idl?.address;
+        if (accountInfoData.error) issue = 'unverified';
+        else if (!account) issue = 'missing';
+        else if (programId && account.owner !== programId) issue = 'foreign';
+      }
+      setSelectedAccountIssue(issue);
+
+      if (!issue && account?.data?.parsed) {
         // Populate accountData with the parsed data
-        const parsed = accountInfoData.result.value.data.parsed;
+        const parsed = account.data.parsed;
         logger.log('📊 Parsed account data:', parsed);
-        setAccountData(parsed);
+        setAccountData(keepsFields ? (previous) => ({ ...parsed, ...previous }) : parsed);
       }
 
       setLoadingAccountData(false);
     } catch (error) {
       console.error('Error loading account data:', error);
-      if (requestId === accountRequestRef.current) setLoadingAccountData(false);
+      if (requestId !== accountRequestRef.current) return;
+      if (readsPastedAccount) setSelectedAccountIssue('unverified');
+      setLoadingAccountData(false);
     }
+  };
+
+  // Reads a pasted account: the read fills the fields and pulls the account into the local VM, without
+  // which Play skips the override. Picking the address already read keeps the edits.
+  const readPastedAccount = (pubkey: string) => {
+    if (!selectedAction || (pubkey === selectedAccountPubkey && !selectedAccountIssue)) return;
+    handleActionSelect(selectedAction, pubkey, true);
   };
 
   // Picks the account a featured-account template writes, and fills the inputs the template declares
@@ -935,7 +1000,7 @@ export default function ScenarioEditor({
                 overrides: accountData,
                 modifiedFields: Array.from(modifiedFields),
                 fetchBeforeUse: fetchBeforeUse,
-                account: resolveFeaturedAccount(action.template?.id, action.template?.address, selectedAccountPubkey),
+                account: overrideAccount(action.template, selectedAccountPubkey),
               },
             ],
           };
@@ -975,17 +1040,11 @@ export default function ScenarioEditor({
                     overrides: accountData,
                     modifiedFields: Array.from(modifiedFields),
                     fetchBeforeUse: fetchBeforeUse,
-                    // A template with no address keeps the account the override was saved for, such as a trader
-                    // given to a preset. Any other address, a PDA included, comes from the template, so edited seed
-                    // fields such as a token or fee tier pick the new account. A featured-account template
-                    // saves the account picked in the editor.
-                    account:
-                      !getFeaturedAccounts(action.template?.id) &&
-                      leavesAccountToOverride(action.template?.address) &&
-                      existingAction.actionId === action.id &&
-                      existingAction.account?.pubkey
-                        ? existingAction.account
-                        : resolveFeaturedAccount(action.template?.id, action.template?.address, selectedAccountPubkey),
+                    // A template with an account picker saves the picked account, which reopening fills with the
+                    // one the override was saved for, such as a trader given to a preset. Any other address, a PDA
+                    // included, comes from the template, so edited seed fields such as a token or fee tier pick the
+                    // new account.
+                    account: overrideAccount(action.template, selectedAccountPubkey),
                   }
                 : existingAction
             ),
@@ -2619,7 +2678,7 @@ export default function ScenarioEditor({
                                             description: prop.description,
                                           }));
                                         const constantRefProps = [
-                                          ...(featuredAccounts
+                                          ...(accountPicker
                                             ? [{ name: '__account__', type: 'constant_ref', isAccountSelector: true }]
                                             : []),
                                           ...propertyConstantRefs,
@@ -2630,11 +2689,11 @@ export default function ScenarioEditor({
                                         return (
                                           <div className="mb-6 space-y-4 rounded-lg border border-zinc-600/50 bg-zinc-800/20 p-4">
                                             <h5 className="text-sm font-semibold uppercase tracking-wide text-zinc-400">
-                                              {featuredAccounts ? 'Account selection' : 'PDA Configuration'}
+                                              {accountPicker ? 'Account selection' : 'PDA Configuration'}
                                             </h5>
                                             {constantRefProps.map((prop: any) => {
                                               const constantDef = prop.isAccountSelector
-                                                ? featuredAccounts
+                                                ? accountPicker
                                                 : prop.constantDef;
                                               const fieldPath = prop.name;
                                               const rawValue = prop.isAccountSelector
@@ -2646,7 +2705,9 @@ export default function ScenarioEditor({
                                                 ? currentValue !== ''
                                                 : modifiedFields.has(fieldPath);
                                               const onValueChange = prop.isAccountSelector
-                                                ? changeFeaturedAccount
+                                                ? accountPicker === PASTED_ACCOUNT
+                                                  ? readPastedAccount
+                                                  : changeFeaturedAccount
                                                 : (value: string) => setValue(fieldPath, value);
 
                                               // A live list is always searchable and takes custom values;
@@ -2709,6 +2770,12 @@ export default function ScenarioEditor({
                                                         </option>
                                                       ))}
                                                     </Select>
+                                                  )}
+
+                                                  {prop.isAccountSelector && selectedAccountIssue && (
+                                                    <p role="status" className="text-sm text-red-400">
+                                                      {accountIssueText(selectedAccountIssue, selectedProtocol?.title)}
+                                                    </p>
                                                   )}
 
                                                   {/* Show selected token details */}
@@ -2804,7 +2871,12 @@ export default function ScenarioEditor({
                                           setFetchBeforeUse(false);
                                         }
                                       }}
-                                      disabled={!selectedSlotId || !selectedAction || isAddressSelectionMissing}
+                                      disabled={
+                                        !selectedSlotId ||
+                                        !selectedAction ||
+                                        isAddressSelectionMissing ||
+                                        !!selectedAccountIssue
+                                      }
                                       className="w-[300px] rounded-lg bg-yellow-500 px-6 py-3 font-semibold text-zinc-900 transition-all hover:bg-yellow-400 disabled:cursor-not-allowed disabled:opacity-50"
                                     >
                                       {editingAction

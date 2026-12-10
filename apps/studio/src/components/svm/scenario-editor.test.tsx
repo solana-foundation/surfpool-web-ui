@@ -116,14 +116,14 @@ async function openEditor(
   fireEvent.click(await screen.findByText(template.name));
 }
 
-const savedOverride = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Update Action' }));
+const savedOverride = async (button = 'Update Action') => {
+  fireEvent.click(await screen.findByRole('button', { name: button }));
   const patch = await waitFor(() => {
     const call = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
     expect(call).toBeDefined();
     return call!;
   });
-  return JSON.parse(patch[1].body).overrides[0];
+  return JSON.parse(patch[1].body).overrides.at(-1);
 };
 
 const pda = { pda: { programId: 'pool-program', seeds: [{ string: 'pool' }, { propertyRef: 'mint' }] } };
@@ -233,7 +233,13 @@ it('keeps the trader of a dialog-created collateral override when it is saved fr
     address: { pubkey: '' },
     properties: [{ path: 'effective_collateral_usdc', type: 'input', value_type: 'string' }],
   };
-  await openEditor(template, { effective_collateral_usdc: '1000' }, { pubkey: trader });
+  await loadEditor(template, { effective_collateral_usdc: '1000' }, { pubkey: trader });
+  fetchMock.mockImplementation(async () => ({
+    ok: true,
+    json: async () => ({ result: { value: { data: ['', 'base64'] } } }),
+  }));
+  fireEvent.click(await screen.findByTitle(`Phoenix Eternal: ${template.name}`));
+  fireEvent.click(await screen.findByText(template.name));
   await waitFor(() =>
     expect(rpcParams()).toEqual([
       [trader, { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 0 } }],
@@ -377,6 +383,245 @@ it('keeps the later of two saved overrides reopened before the first one loaded'
   releaseFirst();
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(screen.getByPlaceholderText('Enter quoteLotCollateral...')).toHaveValue(2);
+});
+
+const TRADER = 'HB66UQf7Bv82q9VPhg9Hz6RcDaTMY1yJm8KVDA8VG7Gp';
+const OTHER_TRADER = '6tgCsPZqZi4rcQWLLgoMHE1XAnRqA7mYYRByGUYxyFwB';
+const FOREIGN_ACCOUNT = 'So11111111111111111111111111111111111111112';
+const MISSING_ACCOUNT = 'AvPTRe4XjC1xdVhwzUiVwDDfqrqm6eVaKMAnS39raEjW';
+const PHOENIX_PROGRAM = 'EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih';
+const typedAccountTemplate = {
+  ...collateralTemplate,
+  id: 'typed-collateral',
+  name: 'Typed collateral',
+  address: { pubkey: '' },
+};
+const ownedTypedAccountTemplate = {
+  ...typedAccountTemplate,
+  id: 'owned-typed-collateral',
+  name: 'Owned collateral',
+  idl: { ...collateralTemplate.idl, address: PHOENIX_PROGRAM },
+};
+// A new object per read, since the editor writes edits into the account it read
+const traderAccount = (pubkey: string) =>
+  ({
+    [TRADER]: { owner: PHOENIX_PROGRAM, data: { parsed: { traderState: { quoteLotCollateral: 42 } } } },
+    [OTHER_TRADER]: { owner: PHOENIX_PROGRAM, data: ['', 'base64'] },
+    [FOREIGN_ACCOUNT]: { owner: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', data: ['', 'base64'] },
+  })[pubkey] ?? null;
+const collateral = () => screen.getByPlaceholderText('Enter quoteLotCollateral...');
+const readAccounts = () => rpcParams().map(([pubkey]) => pubkey);
+
+const mockTraderAccount = (...templates: any[]) =>
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const pubkey = url === 'http://rpc' ? JSON.parse(`${init?.body}`).params[0] : undefined;
+    const value = traderAccount(pubkey);
+    return { ok: true, json: async () => (url.endsWith('/templates') ? templates : { result: { value } }) };
+  });
+
+const pickTypedAccountTemplate = async (template: any = typedAccountTemplate) => {
+  mockTraderAccount(collateralTemplate, template);
+  renderEditor(stepAction(collateralTemplate));
+  fireEvent.click(await screen.findByTitle(`Phoenix Eternal: ${collateralTemplate.name}`));
+  fireEvent.click(await screen.findByText('Phoenix Eternal', { selector: 'span' }));
+  await screen.findByPlaceholderText('Enter quoteLotCollateral...');
+  expect(screen.queryByLabelText('Account')).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('heading', { name: template.name }));
+  return screen.findByLabelText('Account');
+};
+
+const pasted = (pubkey: string) => `Custom · ${pubkey}`;
+const saveButton = () => screen.getByRole('button', { name: 'Add to Selected Slot' });
+
+const chooseAccount = (pubkey: string) => {
+  fireEvent.change(screen.getByLabelText('Account'), { target: { value: pubkey } });
+  fireEvent.click(screen.getByRole('button', { name: pasted(pubkey.trim()) }));
+};
+
+it('adds an override of a template without an address on the account pasted for it', async () => {
+  const account = await pickTypedAccountTemplate();
+  expect(account).toHaveValue('');
+  expect(saveButton()).toBeDisabled();
+  expect(readAccounts()).toEqual(['trader']);
+
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.change(account, { target: { value: ` ${TRADER} ` } });
+  expect(comboboxResults('Account')).toEqual([pasted(TRADER)]);
+  expect(readAccounts()).toEqual(['trader']);
+  fireEvent.click(screen.getByRole('button', { name: pasted(TRADER) }));
+  await waitFor(() => expect(collateral()).toHaveValue(42));
+  expect(screen.getByLabelText('Account')).toHaveValue(pasted(TRADER));
+  fireEvent.change(collateral(), { target: { value: '7' } });
+
+  const saved = await savedOverride('Add to Selected Slot');
+  expect(saved).toMatchObject({
+    templateId: typedAccountTemplate.id,
+    account: { pubkey: TRADER },
+    values: { 'traderState.quoteLotCollateral': 7 },
+  });
+  // The switch set before the account was pasted survives the read of the account.
+  expect(saved.fetchBeforeUse).toBeTruthy();
+  expect(readAccounts()).toEqual(['trader', TRADER]);
+});
+
+it('offers no account for text that is not an address, and keeps the override from being saved', async () => {
+  const account = await pickTypedAccountTemplate();
+
+  fireEvent.change(account, { target: { value: `${TRADER}.` } });
+  expect(comboboxResults('Account')).toEqual([]);
+  expect(saveButton()).toBeDisabled();
+  expect(readAccounts()).toEqual(['trader']);
+});
+
+it('shows and reads the saved account of a reopened override, and clears the fields for an account with no data', async () => {
+  mockTraderAccount(typedAccountTemplate);
+  renderEditor(stepAction(typedAccountTemplate, { pubkey: TRADER }, { 'traderState.quoteLotCollateral': 5 }));
+  fireEvent.click(await screen.findByTitle(`Phoenix Eternal: ${typedAccountTemplate.name}`));
+  fireEvent.click(await screen.findByText(typedAccountTemplate.name));
+
+  expect(await screen.findByLabelText('Account')).toHaveValue(pasted(TRADER));
+  await waitFor(() => expect(collateral()).toHaveValue(5));
+
+  chooseAccount(OTHER_TRADER);
+  await waitFor(() => expect(collateral()).toHaveValue(null));
+  expect((await savedOverride()).account).toEqual({ pubkey: OTHER_TRADER });
+  expect(readAccounts()).toEqual([TRADER, OTHER_TRADER]);
+});
+
+it('keeps the edits of a pasted account that is picked again', async () => {
+  await pickTypedAccountTemplate();
+  chooseAccount(TRADER);
+  await waitFor(() => expect(collateral()).toHaveValue(42));
+  fireEvent.change(collateral(), { target: { value: '7' } });
+
+  chooseAccount(TRADER);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  expect(collateral()).toHaveValue(7);
+  expect(readAccounts()).toEqual(['trader', TRADER]);
+  expect((await savedOverride('Add to Selected Slot')).values).toEqual({ 'traderState.quoteLotCollateral': 7 });
+});
+
+it('keeps an override off a pasted account that does not exist or that another program owns', async () => {
+  await pickTypedAccountTemplate(ownedTypedAccountTemplate);
+
+  chooseAccount(MISSING_ACCOUNT);
+  expect(await screen.findByText('No account at this address.')).toBeInTheDocument();
+  expect(saveButton()).toBeDisabled();
+
+  chooseAccount(FOREIGN_ACCOUNT);
+  expect(await screen.findByText('Not a Phoenix Eternal account.')).toBeInTheDocument();
+  expect(saveButton()).toBeDisabled();
+
+  chooseAccount(TRADER);
+  await waitFor(() => expect(collateral()).toHaveValue(42));
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(saveButton()).toBeEnabled();
+});
+
+const UNREADABLE = 'Could not read this account. Pick it again to retry.';
+
+it('keeps an override off a pasted account the RPC could not read, until a read of it works', async () => {
+  await pickTypedAccountTemplate(ownedTypedAccountTemplate);
+  const reply = fetchMock.getMockImplementation()!;
+  let failedReads = 0;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const pubkey = url === 'http://rpc' ? JSON.parse(`${init?.body}`).params[0] : undefined;
+    if (pubkey === TRADER && failedReads < 2) {
+      failedReads += 1;
+      if (failedReads === 1)
+        return { ok: true, json: async () => ({ error: { code: -32000, message: 'rate limited' } }) };
+      throw new Error('network down');
+    }
+    return reply(url, init);
+  });
+
+  chooseAccount(TRADER);
+  expect(await screen.findByText(UNREADABLE)).toBeInTheDocument();
+  expect(saveButton()).toBeDisabled();
+
+  chooseAccount(TRADER);
+  await waitFor(() => expect(failedReads).toBe(2));
+  expect(await screen.findByText(UNREADABLE)).toBeInTheDocument();
+  expect(saveButton()).toBeDisabled();
+
+  chooseAccount(TRADER);
+  await waitFor(() => expect(collateral()).toHaveValue(42));
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(saveButton()).toBeEnabled();
+});
+
+it('keeps the saved edits of a reopened override when the read of its account is retried', async () => {
+  mockTraderAccount(typedAccountTemplate);
+  const reply = fetchMock.getMockImplementation()!;
+  let failed = false;
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const pubkey = url === 'http://rpc' ? JSON.parse(`${init?.body}`).params[0] : undefined;
+    if (pubkey === TRADER && !failed) {
+      failed = true;
+      throw new Error('network down');
+    }
+    return reply(url, init);
+  });
+  const values = { 'traderState.quoteLotCollateral': 5 };
+  const saved = {
+    ...stepAction(typedAccountTemplate, { pubkey: TRADER }, values),
+    modifiedFields: Object.keys(values),
+  };
+  renderEditor(saved);
+  fireEvent.click(await screen.findByTitle(`Phoenix Eternal: ${typedAccountTemplate.name}`));
+  fireEvent.click(await screen.findByText(typedAccountTemplate.name));
+
+  expect(await screen.findByText(UNREADABLE)).toBeInTheDocument();
+  expect(collateral()).toHaveValue(5);
+
+  chooseAccount(TRADER);
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+  expect(collateral()).toHaveValue(5);
+  expect((await savedOverride()).values).toEqual(values);
+});
+
+it('keeps a "Fetch before use" choice made while the pasted account is read', async () => {
+  await pickTypedAccountTemplate();
+  const reply = fetchMock.getMockImplementation()!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    const pubkey = url === 'http://rpc' ? JSON.parse(`${init?.body}`).params[0] : undefined;
+    if (pubkey === TRADER) await held;
+    return reply(url, init);
+  });
+
+  chooseAccount(TRADER);
+  fireEvent.click(screen.getByRole('checkbox'));
+  release();
+  await waitFor(() => expect(collateral()).toHaveValue(42));
+  expect((await savedOverride('Add to Selected Slot')).fetchBeforeUse).toBeTruthy();
+});
+
+it('checks that a pasted account of a template without an IDL exists, without decoding it', async () => {
+  await pickTypedAccountTemplate({
+    ...typedAccountTemplate,
+    id: 'raw-collateral',
+    name: 'Raw collateral',
+    idl: null,
+    rawLayout: true,
+    properties: [{ path: 'collateral', offset: 0, encoding: 'u64' }],
+  });
+
+  chooseAccount(MISSING_ACCOUNT);
+  expect(await screen.findByText('No account at this address.')).toBeInTheDocument();
+  expect(saveButton()).toBeDisabled();
+
+  chooseAccount(TRADER);
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+  expect(saveButton()).toBeEnabled();
+  expect(rpcParams().at(-1)).toEqual([
+    TRADER,
+    { commitment: 'confirmed', encoding: 'base64', dataSlice: { offset: 0, length: 0 } },
+  ]);
 });
 
 it('steps forward to the slot after the processed one, which surfnet reads ahead of the finalized default', async () => {
@@ -672,7 +917,13 @@ it('sends a typed u128 past u64 as a decimal string, the only form the backend r
     rawLayout: true,
     properties: [{ path: 'wide_value', offset: 0, encoding: 'u128' }],
   };
-  await openEditor(template, {}, { pubkey: 'account' });
+  await loadEditor(template, {}, { pubkey: 'account' });
+  fetchMock.mockImplementation(async () => ({
+    ok: true,
+    json: async () => ({ result: { value: { data: ['', 'base64'] } } }),
+  }));
+  fireEvent.click(await screen.findByTitle(`Phoenix Eternal: ${template.name}`));
+  fireEvent.click(await screen.findByText(template.name));
   fireEvent.change(await screen.findByPlaceholderText('Enter wide_value...'), {
     target: { value: '15474250491067253436239052800' },
   });
