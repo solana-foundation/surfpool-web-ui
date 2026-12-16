@@ -155,3 +155,25 @@ describe('AccountLabels', () => {
     expect(screen.getByText('READ ACCOUNT')).toBeInTheDocument();
   });
 });
+
+describe('ParsedData links', () => {
+  // <pretty-json> renders a JSON string that parses as a URL as a link, so account bytes spelling
+  // "javascript:..." (quotes included) would otherwise become a clickable script URL.
+  it('blocks navigation for non-http links built from account data', async () => {
+    // jsdom has no matchMedia, which <pretty-json> calls while rendering.
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    await import('pretty-json-custom-element');
+    const { ParsedData } = await import('@surfpool/svm');
+
+    const clickLink = (accountText: string) => {
+      const { container } = render(<ParsedData value={accountText} />);
+      const anchor = container.querySelector('pretty-json')!.shadowRoot!.querySelector('a')!;
+      const event = new MouseEvent('click', { bubbles: true, composed: true, cancelable: true });
+      anchor.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(clickLink('"javascript:alert(1)"')).toBe(true);
+    expect(clickLink('"https://example.com"')).toBe(false);
+  });
+});
