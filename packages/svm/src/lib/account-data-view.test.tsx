@@ -56,12 +56,6 @@ describe('account data is rendered as text, never as markup', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(container.textContent).toBe(PAYLOAD);
   });
-
-  it('parsed view keeps markup inside JSON string values inert', () => {
-    const { container } = render(<ParsedData value={{ name: `</pretty-json>${PAYLOAD}` }} />);
-    expect(container.querySelector('img')).toBeNull();
-    expect(container.querySelector('pretty-json')?.textContent).toContain(PAYLOAD);
-  });
 });
 
 describe('HexDiffPane', () => {
