@@ -2,6 +2,7 @@
 
 import { truncateAddress as truncateAddressUtil } from './lib/address-utils';
 import { analyzeHexDiff } from './lib/hex-diff-analyzer';
+import { formatHexDump, formatHexOnly } from './lib/hex-format';
 import { getTransactionStatus, TransactionInfo, useTransactionInspector } from './lib/solana-transaction-stream';
 import { ArrowTopRightOnSquareIcon, ClipboardIcon } from '@heroicons/react/24/outline';
 import { Badge, Dialog, DialogBody } from '@surfpool/ui';
@@ -1628,7 +1629,8 @@ export default function TransactionInspector({
           const decoded = atob(data[0]);
           return formatHexDump(decoded);
         } catch (error) {
-          return data[0] || '<none>';
+          // Not valid base64: never echo the raw input, it ends up in innerHTML
+          return '<none>';
         }
       }
 
@@ -1663,7 +1665,8 @@ export default function TransactionInspector({
           const decoded = atob(data[0]);
           return formatHexDump(decoded);
         } catch (error) {
-          return data[0] || '<none>';
+          // Not valid base64: never echo the raw input, it ends up in innerHTML
+          return '<none>';
         }
       }
 
@@ -1698,7 +1701,7 @@ export default function TransactionInspector({
           const decoded = atob(data[0]);
           return decoded === '' ? '<none>' : formatHexOnly(decoded);
         } catch (error) {
-          return data[0] === '' ? '<none>' : data[0] || '<none>';
+          return '<none>';
         }
       }
 
@@ -1741,67 +1744,6 @@ export default function TransactionInspector({
     const str = String(data);
     if (str === '' || str === 'null' || str === 'undefined') return '<none>';
     return formatHexOnly(str);
-  };
-
-  const formatHexDump = (data: string) => {
-    const bytes = Array.from(data).map((char) => char.charCodeAt(0));
-    const lines = [];
-
-    for (let i = 0; i < bytes.length; i += 16) {
-      const lineBytes = bytes.slice(i, i + 16);
-
-      // Hex representation - join bytes with span elements for CSS padding
-      const hexPart = lineBytes
-        .map((byte) => `<span>${byte.toString(16).padStart(2, '0').toUpperCase()}</span>`)
-        .join('');
-
-      // ASCII representation
-      const asciiPart = lineBytes
-        .map((byte) => {
-          if (byte >= 32 && byte <= 126) {
-            return String.fromCharCode(byte);
-          } else {
-            return '.';
-          }
-        })
-        .join('');
-
-      // Line number (offset)
-      const offset = i.toString(16).padStart(4, '0').toUpperCase();
-
-      // Create line with HTML styling and proper layout - use CSS for spacing
-      const hexSection = `<span class="text-gray-500">${offset}:</span> <span class="text-white hex-grid">${hexPart}</span>`;
-      const asciiSection = `<span class="text-gray-400">|${asciiPart}|</span>`;
-
-      // Use flexbox layout to push ASCII to the right
-      lines.push(
-        `<div class="flex justify-between items-start"><div>${hexSection}</div><div>${asciiSection}</div></div>`
-      );
-    }
-
-    return lines.join('');
-  };
-
-  const formatHexOnly = (data: string) => {
-    const bytes = Array.from(data).map((char) => char.charCodeAt(0));
-    const lines = [];
-
-    for (let i = 0; i < bytes.length; i += 16) {
-      const lineBytes = bytes.slice(i, i + 16);
-
-      // Hex representation - join bytes with span elements for CSS padding
-      const hexPart = lineBytes
-        .map((byte) => `<span>${byte.toString(16).padStart(2, '0').toUpperCase()}</span>`)
-        .join('');
-
-      // Line number (offset)
-      const offset = i.toString(16).padStart(4, '0').toUpperCase();
-
-      // Create line with only hex (no ASCII) - use CSS for spacing
-      lines.push(`${offset}: <span class="hex-grid">${hexPart}</span>`);
-    }
-
-    return lines.join('\n');
   };
 
   // Helper function to extract programData from parsed data

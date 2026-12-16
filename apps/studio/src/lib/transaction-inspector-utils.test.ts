@@ -129,6 +129,32 @@ describe('formatHexDump', () => {
     const result = formatHexDump('A');
     expect(result).toContain('0000');
   });
+
+  it('does not turn printable ASCII bytes into live markup', () => {
+    const root = document.createElement('div');
+    root.innerHTML = formatHexDump('<img src=x onerror=alert(1)>"\'&');
+    expect(root.querySelector('img')).toBeNull();
+    expect(root.textContent).toContain('|<img src=x onerr|');
+  });
+
+  it('does not create event-handler elements from a payload that fits in one row', () => {
+    const root = document.createElement('div');
+    root.innerHTML = formatHexDump('<svg/onload=a()>');
+    expect(root.querySelector('[onload]')).toBeNull();
+    expect(root.querySelector('svg')).toBeNull();
+  });
+
+  it('escapes <, >, &, " and \' in the ASCII column', () => {
+    expect(formatHexDump('<>&"\'')).toContain('|&lt;&gt;&amp;&quot;&#39;|');
+  });
+
+  it('leaves a normal dump unchanged', () => {
+    expect(formatHexDump('AB')).toBe(
+      '<div class="flex justify-between items-start"><div><span class="text-gray-500">0000:</span> ' +
+        '<span class="text-white hex-grid"><span>41</span><span>42</span></span></div>' +
+        '<div><span class="text-gray-400">|AB|</span></div></div>'
+    );
+  });
 });
 
 describe('formatHexOnly', () => {
@@ -169,6 +195,18 @@ describe('getHexData', () => {
     expect(typeof result).toBe('string');
     expect(result.length).toBeGreaterThan(0);
   });
+
+  it('escapes crafted account bytes delivered as base64', () => {
+    const result = getHexData([btoa('<img src=x onerror=alert(1)>'), 'base64']);
+    const root = document.createElement('div');
+    root.innerHTML = result;
+    expect(root.querySelector('img')).toBeNull();
+  });
+
+  it('does not echo undecodable base64 input back as HTML', () => {
+    const raw = '<img src=x onerror=alert(1)>';
+    expect(getHexData([raw, 'base64'])).toBe('<none>');
+  });
 });
 
 describe('getHexDataForUpdates', () => {
@@ -186,6 +224,11 @@ describe('getHexDataForUpdates', () => {
 
   it('returns <none> for empty objects', () => {
     expect(getHexDataForUpdates({})).toBe('<none>');
+  });
+
+  it('does not echo undecodable base64 input back as HTML', () => {
+    const raw = '<img src=x onerror=alert(1)>';
+    expect(getHexDataForUpdates([raw, 'base64'])).toBe('<none>');
   });
 });
 

@@ -1,4 +1,5 @@
 import { analyzeHexDiff } from '@/lib/hex-diff-analyzer';
+import { escapeHtml } from '@surfpool/shared';
 
 // TypeScript interfaces based on the transaction profile structure
 export interface AccountData {
@@ -413,7 +414,8 @@ export const formatHexDump = (data: string): string => {
 
     // Create line with HTML styling and proper layout - use CSS for spacing
     const hexSection = `<span class="text-gray-500">${offset}:</span> <span class="text-white hex-grid">${hexPart}</span>`;
-    const asciiSection = `<span class="text-gray-400">|${asciiPart}|</span>`;
+    // The result is rendered as HTML, so the raw bytes must be escaped
+    const asciiSection = `<span class="text-gray-400">|${escapeHtml(asciiPart)}|</span>`;
 
     // Use flexbox layout to push ASCII to the right
     lines.push(
@@ -454,7 +456,8 @@ export const getHexData = (data: any): string => {
         const decoded = atob(data[0]);
         return formatHexDump(decoded);
       } catch (error) {
-        return data[0] || '<none>';
+        // Not valid base64: never echo the raw input, it ends up in innerHTML
+        return '<none>';
       }
     }
 
@@ -489,7 +492,7 @@ export const getHexDataForUpdates = (data: any): string => {
         const decoded = atob(data[0]);
         return decoded === '' ? '<none>' : formatHexOnly(decoded);
       } catch (error) {
-        return data[0] === '' ? '<none>' : data[0] || '<none>';
+        return '<none>';
       }
     }
 

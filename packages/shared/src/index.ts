@@ -5,6 +5,7 @@
 export { getSolanaExplorerUrl, getAddressExplorerUrl, getTransactionExplorerUrl } from './solana-explorer';
 export { logger } from './logger';
 export { getTimeUnitInMs } from './time-utils';
+export { escapeHtml } from './escape-html';
 export {
   SURFNET_DOMAIN,
   CLOUD_URL,
