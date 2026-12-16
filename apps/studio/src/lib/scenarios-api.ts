@@ -21,6 +21,18 @@ import {
   validatePriceFactor,
 } from './meteora-price-shock';
 import { PROTOCOLS } from './protocol-icons';
+import { buildCpmmPriceShockScenario, cpmmVaultAmountsAfterShock, cpmmVaults } from './raydium-cpmm-price-shock';
+import {
+  buildPriceShockScenario,
+  checkAmmConfig,
+  clmmAmmConfig,
+  planPriceShock,
+  RAYDIUM_CLMM_POOL_STATE_TEMPLATE_ID,
+  type RaydiumClmmAccount,
+  liquidityAfterShock as raydiumLiquidityAfterShock,
+  tickArrayAddress,
+  validatePriceFactor as validateRaydiumPriceFactor,
+} from './raydium-price-shock';
 import type { Scenario } from './scenarios-data';
 import {
   assertTickArrayExists,
@@ -836,6 +848,185 @@ export async function createMeteoraPairHaltScenario(studioUrl: string, pool: str
     ],
     tags: ['meteora', 'pair-halt'],
   });
+}
+
+export type RaydiumScenarioResult = { id: string };
+
+async function raydiumTemplate(studioUrl: string, templateId: string): Promise<ScenarioTemplate> {
+  const response = await fetch(`${studioUrl}/v1/scenarios/templates`);
+  if (!response.ok) throw new Error(`Failed to load scenario templates: ${response.status}`);
+  const template = findScenarioTemplate((await response.json()) as ScenarioTemplate[], templateId);
+  if (!template) throw new Error(`Raydium template ${templateId} is unavailable`);
+  return template;
+}
+
+async function postRaydiumScenario(
+  studioUrl: string,
+  scenario: Record<string, unknown>
+): Promise<RaydiumScenarioResult> {
+  const body = stringify(scenario);
+  if (!body) throw new Error('Failed to serialize Raydium scenario');
+  const response = await fetch(`${studioUrl}/v1/scenarios`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+  });
+  if (!response.ok) throw new Error((await response.text()) || `Failed to create Raydium scenario: ${response.status}`);
+  const result = (await response.json()) as { id?: string };
+  if (!result.id) throw new Error('Surfpool returned no scenario id');
+  return { id: result.id };
+}
+
+function templateScenario(
+  name: string,
+  description: string,
+  override: { templateId: string; values: Record<string, unknown>; label: string; account: unknown },
+  tags: string[]
+) {
+  return {
+    id: crypto.randomUUID(),
+    name,
+    description,
+    overrides: [{ id: crypto.randomUUID(), ...override, scenarioRelativeSlot: 0, enabled: true, fetchBeforeUse: true }],
+    tags,
+  };
+}
+
+async function fetchRaydiumAccounts(rpcUrl: string, accounts: string[]): Promise<(RaydiumClmmAccount | null)[]> {
+  const found: (RaydiumClmmAccount | null)[] = [];
+  for (let start = 0; start < accounts.length; start += 100) {
+    const requested = accounts.slice(start, start + 100);
+    const response = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'getMultipleAccounts',
+        params: [requested, { encoding: 'base64', commitment: 'confirmed' }],
+      }),
+    });
+    if (!response.ok) throw new Error(`Failed to read accounts from the surfnet: ${response.status}`);
+
+    const payload = (await response.json()) as {
+      result?: { value: ({ owner: string; data: [string, string] } | null)[] };
+      error?: { message?: string };
+    };
+    if (payload.error) throw new Error(payload.error.message || 'Failed to read accounts from the surfnet');
+    const values = payload.result?.value ?? [];
+    if (values.length !== requested.length) {
+      throw new Error(`The surfnet returned ${values.length} accounts for ${requested.length} requested`);
+    }
+    for (const value of values) {
+      found.push(value ? { owner: value.owner, data: new Uint8Array(getBase64Encoder().encode(value.data[0])) } : null);
+    }
+  }
+  return found;
+}
+
+/** sqrt_price_x64, tick_current and liquidity move together; the tick arrays on the path give the new liquidity. */
+export async function createRaydiumClmmPriceShockScenario(
+  studioUrl: string,
+  rpcUrl: string,
+  pool: string,
+  priceFactor: string
+): Promise<RaydiumScenarioResult> {
+  const normalizedPool = pool.trim();
+  const factor = Number(priceFactor.trim());
+  if (!priceFactor.trim() || Number.isNaN(factor)) {
+    throw new Error(`Invalid price factor "${priceFactor}": expected a decimal number such as 0.5`);
+  }
+  validateRaydiumPriceFactor(factor);
+  if (!isAddress(normalizedPool)) throw new Error(`Invalid pool address: ${normalizedPool}`);
+
+  await raydiumTemplate(studioUrl, RAYDIUM_CLMM_POOL_STATE_TEMPLATE_ID);
+  const [poolAccount] = await fetchRaydiumAccounts(rpcUrl, [normalizedPool]);
+  if (!poolAccount) throw new Error(`Raydium CLMM pool ${normalizedPool} was not found`);
+
+  const plan = planPriceShock(normalizedPool, poolAccount, factor);
+  const pathArrays = await Promise.all(plan.pathStartIndexes.map((start) => tickArrayAddress(normalizedPool, start)));
+  const pathAccounts = await fetchRaydiumAccounts(rpcUrl, pathArrays);
+
+  return postRaydiumScenario(studioUrl, buildPriceShockScenario(plan, raydiumLiquidityAfterShock(plan, pathAccounts)));
+}
+
+/** A CPMM pool prices off its two vaults, so the shock writes both token balances, not the pool. */
+export async function createRaydiumCpmmPriceShockScenario(
+  studioUrl: string,
+  rpcUrl: string,
+  pool: string,
+  priceFactor: string
+): Promise<RaydiumScenarioResult> {
+  const normalizedPool = pool.trim();
+  const factor = Number(priceFactor.trim());
+  if (!priceFactor.trim() || Number.isNaN(factor)) {
+    throw new Error(`Invalid price factor "${priceFactor}": expected a decimal number such as 0.5`);
+  }
+  validateRaydiumPriceFactor(factor);
+  if (!isAddress(normalizedPool)) throw new Error(`Invalid pool address: ${normalizedPool}`);
+
+  await raydiumTemplate(studioUrl, 'spl-token-account-balance');
+  const [poolAccount] = await fetchRaydiumAccounts(rpcUrl, [normalizedPool]);
+  if (!poolAccount) throw new Error(`Raydium CPMM pool ${normalizedPool} was not found`);
+  const vaults = cpmmVaults(normalizedPool, poolAccount);
+  const amounts = cpmmVaultAmountsAfterShock(poolAccount, await fetchRaydiumAccounts(rpcUrl, vaults), vaults, factor);
+
+  return postRaydiumScenario(studioUrl, buildCpmmPriceShockScenario(normalizedPool, factor, vaults, amounts));
+}
+
+/** AMM v4 pools are keypair accounts (no PDA to derive), so the pool address is the override's pubkey. */
+export async function createRaydiumAmmPoolStatusScenario(studioUrl: string, pool: string, status: string) {
+  const normalizedPool = pool.trim();
+  if (!isAddress(normalizedPool)) throw new Error(`Invalid pool address: ${normalizedPool}`);
+
+  const template = await raydiumTemplate(studioUrl, 'raydium-amm-pool-state');
+  const scenario = templateScenario(
+    `Raydium AMM v4 Pool Status (${normalizedPool.slice(0, 6)}…)`,
+    "Change which operations a Raydium AMM v4 pool's status allows.",
+    {
+      templateId: template.id,
+      values: { status: Number(status) },
+      label: 'Raydium AMM v4 pool status',
+      account: { pubkey: normalizedPool },
+    },
+    ['raydium', 'pool-status']
+  );
+  return postRaydiumScenario(studioUrl, scenario);
+}
+
+/** A fee tier is the AmmConfig a pool points to, so it is read off the pool and overridden by pubkey. */
+export async function createRaydiumClmmFeeTierScenario(
+  studioUrl: string,
+  rpcUrl: string,
+  pool: string,
+  feeBps: string
+): Promise<RaydiumScenarioResult> {
+  const normalizedPool = pool.trim();
+  if (!isAddress(normalizedPool)) throw new Error(`Invalid pool address: ${normalizedPool}`);
+  if (!/^\d+$/.test(feeBps.trim()) || Number(feeBps.trim()) >= 10000) {
+    throw new Error(`fee must be a whole number of basis points below 10000, not "${feeBps}"`);
+  }
+
+  const template = await raydiumTemplate(studioUrl, 'raydium-clmm-amm-config');
+  const [poolAccount] = await fetchRaydiumAccounts(rpcUrl, [normalizedPool]);
+  if (!poolAccount) throw new Error(`Raydium CLMM pool ${normalizedPool} was not found`);
+  const config = clmmAmmConfig(normalizedPool, poolAccount);
+  const [configAccount] = await fetchRaydiumAccounts(rpcUrl, [config]);
+  checkAmmConfig(config, configAccount);
+
+  const bps = feeBps.trim();
+  const scenario = templateScenario(
+    `Raydium CLMM Fee Tier ${bps} bps (${normalizedPool.slice(0, 6)}…)`,
+    "Change the trade fee of a Raydium CLMM pool's fee tier. Every pool on that tier is affected.",
+    {
+      templateId: template.id,
+      values: { trade_fee_rate: Number(bps) * 100 },
+      label: 'Raydium CLMM fee tier',
+      account: { pubkey: config },
+    },
+    ['raydium', 'fee-tier']
+  );
+  return postRaydiumScenario(studioUrl, scenario);
 }
 
 /**
