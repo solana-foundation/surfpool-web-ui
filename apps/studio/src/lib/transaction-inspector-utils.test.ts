@@ -3,11 +3,6 @@ import {
   getProgramType,
   getProgramName,
   decodeAccountData,
-  computeHexDiff,
-  formatHexDump,
-  formatHexOnly,
-  getHexData,
-  getHexDataForUpdates,
   hasJsonData,
   extractProgramData,
   findChangedPaths,
@@ -79,113 +74,6 @@ describe('decodeAccountData', () => {
 
   it('returns strings as-is', () => {
     expect(decodeAccountData('hello')).toBe('hello');
-  });
-});
-
-describe('computeHexDiff', () => {
-  it('returns empty maps for identical arrays', () => {
-    const bytes = [1, 2, 3];
-    const { beforeDiffMap, afterDiffMap } = computeHexDiff(bytes, bytes);
-    expect(beforeDiffMap.size).toBe(0);
-    expect(afterDiffMap.size).toBe(0);
-  });
-
-  it('marks additions in afterDiffMap', () => {
-    const { afterDiffMap } = computeHexDiff([1, 2], [1, 2, 3]);
-    expect(afterDiffMap.size).toBeGreaterThan(0);
-    const entry = afterDiffMap.get(2);
-    expect(entry?.type).toBe('addition');
-  });
-
-  it('marks removals in beforeDiffMap', () => {
-    const { beforeDiffMap } = computeHexDiff([1, 2, 3], [1, 2]);
-    expect(beforeDiffMap.size).toBeGreaterThan(0);
-    const entry = beforeDiffMap.get(2);
-    expect(entry?.type).toBe('removal');
-  });
-
-  it('marks updates in both maps', () => {
-    const { beforeDiffMap, afterDiffMap } = computeHexDiff([1, 2, 3], [1, 9, 3]);
-    // byte at index 1 changed from 2 to 9
-    expect(beforeDiffMap.get(1)?.type).toBe('update');
-    expect(afterDiffMap.get(1)?.type).toBe('update');
-  });
-});
-
-describe('formatHexDump', () => {
-  it('returns HTML with hex values and ASCII', () => {
-    const result = formatHexDump('AB');
-    expect(result).toContain('41'); // hex for 'A'
-    expect(result).toContain('42'); // hex for 'B'
-    expect(result).toContain('|AB|'); // ASCII section
-  });
-
-  it('replaces non-printable chars with dots in ASCII', () => {
-    const result = formatHexDump('\x01');
-    expect(result).toContain('|.|');
-  });
-
-  it('includes offset', () => {
-    const result = formatHexDump('A');
-    expect(result).toContain('0000');
-  });
-});
-
-describe('formatHexOnly', () => {
-  it('returns hex values without ASCII column', () => {
-    const result = formatHexOnly('AB');
-    expect(result).toContain('41');
-    expect(result).toContain('42');
-    expect(result).not.toContain('|AB|');
-  });
-});
-
-describe('getHexData', () => {
-  it('converts base64 array data', () => {
-    // 'QUI=' is base64 for 'AB'
-    const result = getHexData(['QUI=', 'base64']);
-    expect(result).toContain('41'); // hex for 'A'
-    expect(result).toContain('42'); // hex for 'B'
-  });
-
-  it('converts byte arrays', () => {
-    const result = getHexData([65, 66]); // 'A', 'B'
-    expect(result).toContain('41');
-  });
-
-  it('converts data with bytes field', () => {
-    const result = getHexData({ bytes: [65, 66] });
-    expect(result).toContain('41');
-  });
-
-  it('returns <none> for empty/null values', () => {
-    expect(getHexData('')).toBe('<none>');
-    expect(getHexData('null')).toBe('<none>');
-    expect(getHexData('undefined')).toBe('<none>');
-  });
-
-  it('converts objects to hex via JSON', () => {
-    const result = getHexData({ key: 'value' });
-    expect(typeof result).toBe('string');
-    expect(result.length).toBeGreaterThan(0);
-  });
-});
-
-describe('getHexDataForUpdates', () => {
-  it('returns <none> for empty byte arrays', () => {
-    expect(getHexDataForUpdates({ bytes: [] })).toBe('<none>');
-    expect(getHexDataForUpdates([])).toBe('<none>');
-  });
-
-  it('converts base64 data using formatHexOnly', () => {
-    const result = getHexDataForUpdates(['QUI=', 'base64']);
-    expect(result).toContain('41');
-    // formatHexOnly doesn't include ASCII, so no pipe characters
-    expect(result).not.toContain('|');
-  });
-
-  it('returns <none> for empty objects', () => {
-    expect(getHexDataForUpdates({})).toBe('<none>');
   });
 });
 

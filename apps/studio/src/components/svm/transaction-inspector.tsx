@@ -6,8 +6,6 @@ import { getTransactionStatus, TransactionInfo, useTransactionInspector } from '
 import {
   extractProgramData,
   findChangedPaths,
-  getHexData,
-  getHexDataForUpdates,
   getProgramName,
   hasJsonData,
   mergeTransactionProfiles,
@@ -1302,7 +1300,6 @@ export default function TransactionInspector({
                                                     getAccountViewMode={getAccountViewMode}
                                                     copyToClipboard={copyToClipboard}
                                                     extractProgramData={extractProgramData}
-                                                    getHexData={getHexData}
                                                     hasJsonData={hasJsonData}
                                                     truncateAddress={truncateAddress}
                                                     isDragOver={isDragOver}
@@ -1323,8 +1320,6 @@ export default function TransactionInspector({
                                                     getAccountViewMode={getAccountViewMode}
                                                     copyToClipboard={copyToClipboard}
                                                     extractProgramData={extractProgramData}
-                                                    getHexData={getHexData}
-                                                    getHexDataForUpdates={getHexDataForUpdates}
                                                     hasJsonData={hasJsonData}
                                                     truncateAddress={truncateAddress}
                                                     highlightDifferences={highlightDifferences}
@@ -1349,7 +1344,6 @@ export default function TransactionInspector({
                                                     getAccountViewMode={getAccountViewMode}
                                                     copyToClipboard={copyToClipboard}
                                                     extractProgramData={extractProgramData}
-                                                    getHexData={getHexData}
                                                     hasJsonData={hasJsonData}
                                                     truncateAddress={truncateAddress}
                                                     isDragOver={isDragOver}
@@ -1373,7 +1367,6 @@ export default function TransactionInspector({
                                                       getAccountViewMode={getAccountViewMode}
                                                       copyToClipboard={copyToClipboard}
                                                       extractProgramData={extractProgramData}
-                                                      getHexData={getHexData}
                                                       hasJsonData={hasJsonData}
                                                       truncateAddress={truncateAddress}
                                                       isDragOver={isDragOver}
