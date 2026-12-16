@@ -1,3 +1,4 @@
+import { getAddressDecoder } from '@solana/kit';
 import { LosslessNumber } from 'lossless-json';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { callMCPTool, fetchMCPTools } from './ai-client';
@@ -24,6 +25,10 @@ import {
   createPhoenixOraclePriceScenario,
   createPumpGraduationScenario,
   createPumpSwapPriceShockScenario,
+  createRaydiumAmmPoolStatusScenario,
+  createRaydiumClmmFeeTierScenario,
+  createRaydiumClmmPriceShockScenario,
+  createRaydiumCpmmPriceShockScenario,
   createScenarioPayload,
   createWhirlpoolFeeRateScenario,
   createWhirlpoolPriceShockScenario,
@@ -703,6 +708,186 @@ describe('Meteora scenarios', () => {
   });
 });
 
+describe('Raydium scenarios', () => {
+  const pool = '3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv';
+  const clmm = 'CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK';
+  const accounts = (...data: Uint8Array[]) =>
+    jsonResponse({
+      result: {
+        value: data.map((bytes) => ({ owner: clmm, data: [Buffer.from(bytes).toString('base64'), 'base64'] })),
+      },
+    });
+  const postedOverride = (call: number) =>
+    JSON.parse((fetchMock.mock.calls[call][1] as RequestInit).body as string).overrides[0];
+  const feeTierConfig = getAddressDecoder().decode(new Uint8Array(32).fill(8));
+  const feeTierPool = () => {
+    const data = new Uint8Array(1544);
+    data.set([247, 237, 227, 245, 215, 195, 222, 70]);
+    data.set(new Uint8Array(32).fill(8), 9);
+    return data;
+  };
+
+  it('reads the pool and every tick array on the path, then posts price, tick and liquidity', async () => {
+    const poolData = new Uint8Array(1544);
+    poolData.set([247, 237, 227, 245, 215, 195, 222, 70]);
+    const view = new DataView(poolData.buffer);
+    view.setUint16(235, 1, true);
+    view.setBigUint64(253, BigInt('6404133718641369980'), true);
+    view.setInt32(269, -21160, true);
+    view.setBigUint64(237, BigInt(1000), true);
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([{ id: 'raydium-clmm-pool-state', address: { type: 'pubkey' } }]))
+      .mockResolvedValueOnce(accounts(poolData))
+      .mockResolvedValueOnce(accounts(new Uint8Array(10240)))
+      .mockResolvedValueOnce(jsonResponse({ id: 'shock' }));
+
+    await expect(createRaydiumClmmPriceShockScenario('http://studio', 'http://rpc', pool, '1.001')).resolves.toEqual({
+      id: 'shock',
+    });
+    // Ticks -21160 and -21150 share the array starting at -21180, so the path is that one array.
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).params[0]).toEqual([
+      'GamghVsuRYt6yuHQyapXxx6wXYNvRTKiVUpr9FimGLKK',
+    ]);
+    expect(postedOverride(3)).toMatchObject({
+      templateId: 'raydium-clmm-pool-state',
+      values: { sqrt_price_x64: '6407478040978012160', tick_current: -21150, liquidity: '1000' },
+      scenarioRelativeSlot: 1,
+      account: { pubkey: pool },
+    });
+  });
+
+  it('reads the CPMM pool and both vaults, then posts both vault balances', async () => {
+    const cpmmPool = 'Q2sPHPdUWFMg7M7wwrQKLrn619cAucfRsmhVJffodSp';
+    const vaults = [1, 2].map((byte) => getAddressDecoder().decode(new Uint8Array(32).fill(byte)));
+    const poolData = new Uint8Array(637);
+    poolData.set([247, 237, 227, 245, 215, 195, 222, 70]);
+    poolData.set(new Uint8Array(32).fill(1), 72);
+    poolData.set(new Uint8Array(32).fill(2), 104);
+    const vault = (amount: number) => {
+      const data = new Uint8Array(165);
+      new DataView(data.buffer).setBigUint64(64, BigInt(amount), true);
+      return data;
+    };
+    const owned = (owner: string, ...data: Uint8Array[]) =>
+      jsonResponse({
+        result: { value: data.map((bytes) => ({ owner, data: [Buffer.from(bytes).toString('base64'), 'base64'] })) },
+      });
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([{ id: 'spl-token-account-balance', address: { type: 'pubkey' } }]))
+      .mockResolvedValueOnce(owned('CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C', poolData))
+      .mockResolvedValueOnce(owned('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', vault(1_000_000), vault(4_000_000)))
+      .mockResolvedValueOnce(jsonResponse({ id: 'cpmm' }));
+
+    await expect(createRaydiumCpmmPriceShockScenario('http://studio', 'http://rpc', cpmmPool, '4')).resolves.toEqual({
+      id: 'cpmm',
+    });
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).params[0]).toEqual(vaults);
+    const posted = JSON.parse(fetchMock.mock.calls[3][1].body).overrides;
+    expect(posted.map((override: any) => [override.account.pubkey, override.values.amount])).toEqual([
+      [vaults[0], 500_000],
+      [vaults[1], 8_000_000],
+    ]);
+  });
+
+  it('posts an AMM v4 pool status override on the given pool', async () => {
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([{ id: 'raydium-amm-pool-state', address: { type: 'pubkey' } }]))
+      .mockResolvedValueOnce(jsonResponse({ id: 'status' }));
+
+    await expect(createRaydiumAmmPoolStatusScenario('http://studio', pool, '2')).resolves.toEqual({ id: 'status' });
+    expect(postedOverride(1)).toMatchObject({
+      templateId: 'raydium-amm-pool-state',
+      values: { status: 2 },
+      account: { pubkey: pool },
+    });
+  });
+
+  it('rejects an invalid AMM v4 pool address before reading templates', async () => {
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(createRaydiumAmmPoolStatusScenario('http://studio', 'not-a-pool', '2')).rejects.toThrow(
+      'Invalid pool address: not-a-pool'
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects a getMultipleAccounts reply that is shorter than the request', async () => {
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([{ id: 'raydium-clmm-pool-state', address: { type: 'pubkey' } }]))
+      .mockResolvedValueOnce(accounts());
+
+    await expect(createRaydiumClmmPriceShockScenario('http://studio', 'http://rpc', pool, '1.001')).rejects.toThrow(
+      'The surfnet returned 0 accounts for 1 requested'
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reads the pool's AmmConfig and posts the new trade fee on that account", async () => {
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([{ id: 'raydium-clmm-amm-config', address: { type: 'pubkey' } }]))
+      .mockResolvedValueOnce(accounts(feeTierPool()))
+      .mockResolvedValueOnce(accounts(new Uint8Array(117)))
+      .mockResolvedValueOnce(jsonResponse({ id: 'fee' }));
+
+    await expect(createRaydiumClmmFeeTierScenario('http://studio', 'http://rpc', pool, '10')).resolves.toEqual({
+      id: 'fee',
+    });
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body).params[0]).toEqual([feeTierConfig]);
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body).name).toBe('Raydium CLMM Fee Tier 10 bps (3ucNos…)');
+    expect(postedOverride(3)).toMatchObject({
+      templateId: 'raydium-clmm-amm-config',
+      values: { trade_fee_rate: 1000 },
+      account: { pubkey: feeTierConfig },
+      fetchBeforeUse: true,
+    });
+  });
+
+  it('rejects a fee tier pool owned by another program', async () => {
+    const tokenProgram = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([{ id: 'raydium-clmm-amm-config', address: { type: 'pubkey' } }]))
+      .mockResolvedValueOnce(
+        jsonResponse({
+          result: { value: [{ owner: tokenProgram, data: [Buffer.from(feeTierPool()).toString('base64'), 'base64'] }] },
+        })
+      );
+
+    await expect(createRaydiumClmmFeeTierScenario('http://studio', 'http://rpc', pool, '10')).rejects.toThrow(
+      `${pool} is owned by ${tokenProgram}, not the CLMM program`
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a fee that is not whole basis points below 10000', async () => {
+    vi.stubGlobal('fetch', fetchMock);
+    for (const fee of ['abc', '0.07', '20000']) {
+      await expect(createRaydiumClmmFeeTierScenario('http://studio', 'http://rpc', pool, fee)).rejects.toThrow(
+        'fee must be a whole number of basis points below 10000'
+      );
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects an AmmConfig of the wrong size', async () => {
+    vi.stubGlobal('fetch', fetchMock);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse([{ id: 'raydium-clmm-amm-config', address: { type: 'pubkey' } }]))
+      .mockResolvedValueOnce(accounts(feeTierPool()))
+      .mockResolvedValueOnce(accounts(new Uint8Array(1544)));
+
+    await expect(createRaydiumClmmFeeTierScenario('http://studio', 'http://rpc', pool, '10')).rejects.toThrow(
+      `${feeTierConfig} is 1544 bytes, not an AmmConfig`
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('createScenarioPayload', () => {
   it('returns correct shape with empty overrides and tags', () => {
     const result = createScenarioPayload(baseScenario);
@@ -742,7 +927,7 @@ describe('buildUpdatePayload', () => {
             action: 'SOL/USD = $85',
             fetchBeforeUse: true,
             overrides: { 'price_message.price': 8500000000, feed_id: '0xef0d' },
-            modifiedFields: ['price_message.price'],
+            modifiedFields: ['price_message.price', 'feed_id'],
             account: { pda: { programId: 'pyth', seeds: [] } },
           },
         ],
@@ -1088,10 +1273,11 @@ describe('scenarioDownloadFile', () => {
 });
 
 describe('flattenOverrideValues', () => {
-  // The account-shaped editing state: values edited in the UI sit nested under
-  // price_message, while feed_id (constant_ref) and posted_slot live at the top level.
+  // The account-shaped editing state: the account as the editor read it, with the
+  // feed_id selection and the edited fields written into it.
   const editedAccountData = {
     feed_id: '0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
+    write_authority: 'G6EoTTTgpkNBtVXo96EQp2m6uwwVh2Kt6YidjkmQqoha',
     posted_slot: 111111111,
     price_message: {
       price: 5000000000,
@@ -1108,7 +1294,6 @@ describe('flattenOverrideValues', () => {
       'price_message.publish_time',
     ]);
     expect(result).toEqual({
-      feed_id: '0xef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d',
       posted_slot: 111111111,
       'price_message.price': 5000000000,
       'price_message.conf': 500000000,
@@ -1116,10 +1301,55 @@ describe('flattenOverrideValues', () => {
     });
   });
 
-  it('keeps top-level values that are not in modifiedFields, like constant_ref selections', () => {
-    const result = flattenOverrideValues(editedAccountData, ['price_message.price']);
-    expect(result.feed_id).toBe(editedAccountData.feed_id);
-    expect(result.posted_slot).toBe(111111111);
+  it('sends only a nested edited field, not the top-level fields of the account read', () => {
+    expect(flattenOverrideValues(editedAccountData, ['price_message.price'])).toEqual({
+      'price_message.price': 5000000000,
+    });
+  });
+
+  it('sends a selected constant_ref value together with the edited fields', () => {
+    expect(flattenOverrideValues(editedAccountData, ['feed_id', 'price_message.price'])).toEqual({
+      feed_id: editedAccountData.feed_id,
+      'price_message.price': 5000000000,
+    });
+  });
+
+  it('sends only the one edited top-level field of an account snapshot', () => {
+    const pool = {
+      name: 'Pool',
+      bump: 252,
+      aum_usd: 1234567890,
+      aum_usd_updated_at: 1762700000,
+      custodies: ['custody-sol', 'custody-usdc'],
+      max_lp_token_price_change_bps: 25,
+      limit: { max_aum_usd: 1 },
+    };
+    expect(flattenOverrideValues(pool, ['max_lp_token_price_change_bps'])).toEqual({
+      max_lp_token_price_change_bps: 25,
+    });
+  });
+
+  it('sends no value of an account snapshot when nothing was edited', () => {
+    expect(flattenOverrideValues(editedAccountData, [])).toEqual({});
+  });
+
+  it('ignores a path that names an inherited property, not a field of the account', () => {
+    expect(flattenOverrideValues(editedAccountData, ['constructor', 'price_message.toString'])).toEqual({});
+  });
+
+  it('resolves an edited path through an array entry', () => {
+    const scope = { prices: [{ price: { value: 1 } }, { price: { value: 2 } }], tokens: 512 };
+    expect(flattenOverrideValues(scope, ['prices.1.price.value'])).toEqual({ 'prices.1.price.value': 2 });
+  });
+
+  it('keeps every value of a loaded override, which owns all its keys', () => {
+    const values = {
+      'price_message.price': 123,
+      posted_slot: 7,
+      feed_id: '0xef0d',
+      'prices.3.price.value': new LosslessNumber('10103697788335729001'),
+    };
+    expect(flattenOverrideValues(values, Object.keys(values))).toEqual(values);
   });
 
   it('passes through values already flat from the backend without modifiedFields', () => {
@@ -1144,7 +1374,7 @@ describe('flattenOverrideValues', () => {
   });
 
   it('keeps arrays as values', () => {
-    const result = flattenOverrideValues({ feed_id: [1, 2, 3] }, []);
+    const result = flattenOverrideValues({ feed_id: [1, 2, 3] }, ['feed_id']);
     expect(result.feed_id).toEqual([1, 2, 3]);
   });
 
@@ -1179,7 +1409,10 @@ describe('u64 precision across the edit/save flow (path 2)', () => {
   });
 
   it('flattenOverrideValues treats a LosslessNumber as a value, not a nested object', () => {
-    const flat = flattenOverrideValues({ sqrt_price: new LosslessNumber(EXACT), nested: { a: 1 } }, []);
+    const flat = flattenOverrideValues({ sqrt_price: new LosslessNumber(EXACT), nested: { a: 1 } }, [
+      'sqrt_price',
+      'nested',
+    ]);
     expect(String(flat.sqrt_price)).toBe(EXACT);
     expect(flat.nested).toBeUndefined();
   });
@@ -1188,7 +1421,8 @@ describe('u64 precision across the edit/save flow (path 2)', () => {
     const getJson =
       `[{"id":"s","name":"n","overrides":[{"id":"o","templateId":"t",` + `"values":{"sqrt_price":${EXACT}}}]}]`;
     const scenarios = parseScenariosJson(getJson) as Array<{ overrides: Array<{ values: Record<string, unknown> }> }>;
-    const flat = flattenOverrideValues(scenarios[0].overrides[0].values, []);
+    const { values } = scenarios[0].overrides[0];
+    const flat = flattenOverrideValues(values, Object.keys(values));
     const patchBody = serializeScenarioJson({ id: 's', overrides: [{ values: flat }] });
     expect(patchBody).toContain(EXACT);
   });

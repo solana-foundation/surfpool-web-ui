@@ -34,29 +34,6 @@
       ]
     },
     {
-      "id": "switchboard",
-      "title": "Switchboard",
-      "description": "Override oracle aggregators and randomness",
-      "icon_url": "/assets/switchboard.svg",
-      "actions": [
-        {
-          "id": "switchboard_set_feed_value",
-          "title": "Set Feed Result",
-          "description": "Override oracle feed output with custom values"
-        },
-        {
-          "id": "switchboard_set_vrf",
-          "title": "Set VRF Output",
-          "description": "Override random number generation for deterministic testing of games, raffles, or lotteries"
-        },
-        {
-          "id": "switchboard_set_update_interval",
-          "title": "Set Update Interval",
-          "description": "Control feed freshness to test stale data handling"
-        }
-      ]
-    },
-    {
       "id": "jupiter",
       "title": "Jupiter",
       "description": "Override DEX routing and swap quotes",
