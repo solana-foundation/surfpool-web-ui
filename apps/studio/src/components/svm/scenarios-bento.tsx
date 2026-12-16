@@ -34,6 +34,7 @@ import PhoenixStateDialog from './phoenix-state-dialog';
 import PmmFairValueDialog from './pmm-fair-value-dialog';
 import PumpGraduationDialog from './pump-graduation-dialog';
 import PumpSwapPriceShockDialog from './pump-swap-price-shock-dialog';
+import RaydiumStateDialog from './raydium-state-dialog';
 import ScenarioCard from './scenario-card';
 import ScenarioDetailOverview from './scenario-detail-overview';
 import ScenarioPresets from './scenario-presets';
@@ -70,6 +71,7 @@ export default function ScenariosBento({
   const [pmmFairValueDialogOpen, setPmmFairValueDialogOpen] = useState(false);
   const [whirlpoolStateDialogOpen, setWhirlpoolStateDialogOpen] = useState(false);
   const [meteoraStateDialogOpen, setMeteoraStateDialogOpen] = useState(false);
+  const [raydiumStateDialogOpen, setRaydiumStateDialogOpen] = useState(false);
   const [pancakeswapStateDialogOpen, setPancakeswapStateDialogOpen] = useState(false);
 
   // Sync scenarios when initialScenarios changes
@@ -257,6 +259,20 @@ export default function ScenariosBento({
     router.push(`/scenarios?id=${scenarioId}&tab=editor`);
   };
 
+  const handleOpenRaydiumStateDialog = () => {
+    setRaydiumStateDialogOpen(true);
+  };
+
+  const handleCloseRaydiumStateDialog = () => {
+    setRaydiumStateDialogOpen(false);
+  };
+
+  const handleRaydiumStateCreated = (scenarioId: string) => {
+    setRaydiumStateDialogOpen(false);
+    onRefresh?.();
+    router.push(`/scenarios?id=${scenarioId}&tab=editor`);
+  };
+
   const handleOpenPancakeswapStateDialog = () => {
     setPancakeswapStateDialogOpen(true);
   };
@@ -417,6 +433,7 @@ export default function ScenariosBento({
             onPmmFairValueSelect={handleOpenPmmFairValueDialog}
             onWhirlpoolStateSelect={handleOpenWhirlpoolStateDialog}
             onMeteoraStateSelect={handleOpenMeteoraStateDialog}
+            onRaydiumStateSelect={handleOpenRaydiumStateDialog}
             onPancakeswapStateSelect={handleOpenPancakeswapStateDialog}
           />
         </>
@@ -549,6 +566,13 @@ export default function ScenariosBento({
         rpcUrl={rpcUrl}
         onClose={handleCloseMeteoraStateDialog}
         onCreated={handleMeteoraStateCreated}
+      />
+      <RaydiumStateDialog
+        open={raydiumStateDialogOpen}
+        studioUrl={studioUrl}
+        rpcUrl={rpcUrl}
+        onClose={handleCloseRaydiumStateDialog}
+        onCreated={handleRaydiumStateCreated}
       />
       <PancakeswapStateDialog
         open={pancakeswapStateDialogOpen}
