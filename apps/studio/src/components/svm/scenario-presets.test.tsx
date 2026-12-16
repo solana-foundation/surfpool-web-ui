@@ -12,6 +12,8 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Pump graduation/i }));
@@ -28,6 +30,8 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={onPumpSwapPriceShockSelect}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /PumpSwap price shock/i }));
@@ -44,6 +48,8 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={onPhoenixStateSelect}
         onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /Phoenix state/i }));
@@ -60,10 +66,48 @@ describe('ScenarioPresets', () => {
         onPumpSwapPriceShockSelect={vi.fn()}
         onPhoenixStateSelect={vi.fn()}
         onPmmFairValueSelect={onPmmFairValueSelect}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={vi.fn()}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /PMM fair value/i }));
 
     expect(onPmmFairValueSelect).toHaveBeenCalledOnce();
+  });
+
+  it('opens the Whirlpool state preset', () => {
+    const onWhirlpoolStateSelect = vi.fn();
+
+    render(
+      <ScenarioPresets
+        onPumpGraduationSelect={vi.fn()}
+        onPumpSwapPriceShockSelect={vi.fn()}
+        onPhoenixStateSelect={vi.fn()}
+        onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={onWhirlpoolStateSelect}
+        onMeteoraStateSelect={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Whirlpool state/i }));
+
+    expect(onWhirlpoolStateSelect).toHaveBeenCalledOnce();
+  });
+
+  it('opens the Meteora state preset', () => {
+    const onMeteoraStateSelect = vi.fn();
+
+    render(
+      <ScenarioPresets
+        onPumpGraduationSelect={vi.fn()}
+        onPumpSwapPriceShockSelect={vi.fn()}
+        onPhoenixStateSelect={vi.fn()}
+        onPmmFairValueSelect={vi.fn()}
+        onWhirlpoolStateSelect={vi.fn()}
+        onMeteoraStateSelect={onMeteoraStateSelect}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Meteora state/i }));
+
+    expect(onMeteoraStateSelect).toHaveBeenCalledOnce();
   });
 });
