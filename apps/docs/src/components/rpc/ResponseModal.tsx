@@ -15,16 +15,18 @@ export function ResponseModal({
   methodName,
   responseSchema,
 }: ResponseModalProps) {
-  const [isVisible, setIsVisible] = useState(false);
+  const [isVisible, setIsVisible] = useState(isOpen);
   const [copied, setCopied] = useState(false);
 
+  if (isOpen && !isVisible) {
+    setIsVisible(true);
+  }
+
+  // Stay mounted after closing so the fade-out transition can finish.
   useEffect(() => {
-    if (isOpen) {
-      setIsVisible(true);
-    } else {
-      const timer = setTimeout(() => setIsVisible(false), 300);
-      return () => clearTimeout(timer);
-    }
+    if (isOpen) return;
+    const timer = setTimeout(() => setIsVisible(false), 300);
+    return () => clearTimeout(timer);
   }, [isOpen]);
 
   useEffect(() => {

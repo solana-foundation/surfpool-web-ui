@@ -3,6 +3,7 @@
 import { Button, SurfpoolIcon, SurfpoolTypo } from '@surfpool/ui';
 import { Star } from 'lucide-react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { InstallPanelProvider, useInstallPanel } from '@/components/install-panel';
 
@@ -30,17 +31,17 @@ function Header() {
   return (
     <header className="sticky top-0 z-50 border-b border-zinc-900 bg-black/80 backdrop-blur-sm">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-        <a href="/" aria-label="Surfpool Home" className="flex items-center gap-3">
+        <Link href="/" aria-label="Surfpool Home" className="flex items-center gap-3">
           <Image src="/surfpool-icon.svg" alt="Surfpool" width={32} height={32} className="h-8 w-8" />
           <SurfpoolTypo className="h-5 hidden sm:block" variant="dark" />
-        </a>
+        </Link>
         <nav className="hidden items-center gap-6 md:flex" aria-label="Main navigation">
           <a href="https://docs.surfpool.run" className="text-sm text-zinc-400 transition-colors hover:text-white">
             Docs
           </a>
-          <a href="/blog" className="text-sm text-zinc-400 transition-colors hover:text-white">
+          <Link href="/blog" className="text-sm text-zinc-400 transition-colors hover:text-white">
             Blog
-          </a>
+          </Link>
           <Button variant="primary" size="sm" onClick={open}>
             Get Started
           </Button>
