@@ -18,7 +18,7 @@
   "peerDependencies": {
     "react": "^18 || ^19",
     "react-dom": "^18 || ^19",
-    "next": "^15.5.28 || >=16.4.1"
+    "next": "^15.5.29 || >=16.4.5"
   },
   "dependencies": {
     "@headlessui/react": "2.2.4",
