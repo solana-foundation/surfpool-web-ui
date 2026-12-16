@@ -29,6 +29,7 @@ import AIHeader from './ai-header';
 import DraftField from './draft-field';
 import GenericBento from './generic-bento';
 import MeteoraStateDialog from './meteora-state-dialog';
+import PancakeswapStateDialog from './pancakeswap-state-dialog';
 import PhoenixStateDialog from './phoenix-state-dialog';
 import PmmFairValueDialog from './pmm-fair-value-dialog';
 import PumpGraduationDialog from './pump-graduation-dialog';
@@ -71,6 +72,7 @@ export default function ScenariosBento({
   const [whirlpoolStateDialogOpen, setWhirlpoolStateDialogOpen] = useState(false);
   const [meteoraStateDialogOpen, setMeteoraStateDialogOpen] = useState(false);
   const [raydiumStateDialogOpen, setRaydiumStateDialogOpen] = useState(false);
+  const [pancakeswapStateDialogOpen, setPancakeswapStateDialogOpen] = useState(false);
 
   // Sync scenarios when initialScenarios changes
   useEffect(() => {
@@ -271,6 +273,20 @@ export default function ScenariosBento({
     router.push(`/scenarios?id=${scenarioId}&tab=editor`);
   };
 
+  const handleOpenPancakeswapStateDialog = () => {
+    setPancakeswapStateDialogOpen(true);
+  };
+
+  const handleClosePancakeswapStateDialog = () => {
+    setPancakeswapStateDialogOpen(false);
+  };
+
+  const handlePancakeswapStateCreated = (scenarioId: string) => {
+    setPancakeswapStateDialogOpen(false);
+    onRefresh?.();
+    router.push(`/scenarios?id=${scenarioId}&tab=editor`);
+  };
+
   // Update scenario
   const handleUpdateScenario = async (id: string, updates: Partial<Scenario>) => {
     const scenario = scenarios.find((s) => s.id === id);
@@ -418,6 +434,7 @@ export default function ScenariosBento({
             onWhirlpoolStateSelect={handleOpenWhirlpoolStateDialog}
             onMeteoraStateSelect={handleOpenMeteoraStateDialog}
             onRaydiumStateSelect={handleOpenRaydiumStateDialog}
+            onPancakeswapStateSelect={handleOpenPancakeswapStateDialog}
           />
         </>
       )}
@@ -556,6 +573,13 @@ export default function ScenariosBento({
         rpcUrl={rpcUrl}
         onClose={handleCloseRaydiumStateDialog}
         onCreated={handleRaydiumStateCreated}
+      />
+      <PancakeswapStateDialog
+        open={pancakeswapStateDialogOpen}
+        studioUrl={studioUrl}
+        rpcUrl={rpcUrl}
+        onClose={handleClosePancakeswapStateDialog}
+        onCreated={handlePancakeswapStateCreated}
       />
     </div>
   );

@@ -6,6 +6,7 @@ const templates = new Map<string, string>([
   ['pump-bonding-curve-custom', 'Pump'],
   ['pump-amm-canonical-pool', 'PumpSwap'],
   ['kamino-obligation-health', 'kamino'],
+  ['pancakeswap-clmm-pool-state', 'PancakeSwap'],
 ]);
 
 describe('resolveProtocol', () => {
@@ -28,6 +29,13 @@ describe('resolveProtocol', () => {
     expect(resolveProtocol('raydium-clmm-custom', new Map())).toEqual({
       protocolId: 'raydium',
       displayName: 'Raydium',
+    });
+  });
+
+  it('maps PancakeSwap CLMM templateIds to the pancakeswap protocol id', () => {
+    expect(resolveProtocol('pancakeswap-clmm-pool-state', templates)).toEqual({
+      protocolId: 'pancakeswap',
+      displayName: 'PancakeSwap',
     });
   });
 });
@@ -55,6 +63,19 @@ describe('scenarioFromApiData', () => {
   it('falls back to the object key when the body omits id', () => {
     const { id, ...noId } = scenarioData;
     expect(scenarioFromApiData(noId, 'key-42', templates).id).toBe('key-42');
+  });
+
+  it('keeps keepAlive: [] and leaves an absent keepAlive absent', () => {
+    const s = scenarioFromApiData(
+      {
+        id: 's2',
+        overrides: [{ id: 'o1', templateId: 'pyth-price-feed-v2', scenarioRelativeSlot: 0, keepAlive: [] }],
+      },
+      's2',
+      templates
+    );
+    expect(s.steps![0].actions![0].keepAlive).toEqual([]);
+    expect(scenarioFromApiData(scenarioData, 's1', templates).steps![0].actions![0].keepAlive).toBeUndefined();
   });
 
   it('handles a scenario with no overrides', () => {

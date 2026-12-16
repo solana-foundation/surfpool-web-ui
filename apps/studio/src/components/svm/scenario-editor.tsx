@@ -11,6 +11,7 @@ import { getProtocolIcon } from '@/lib/protocol-icons';
 import {
   fetchDynamicRefOptions,
   flattenOverrideValues,
+  isKeepAliveOff,
   parseScenariosJson,
   scenarioDownloadFile,
   serializeScenarioJson,
@@ -94,6 +95,7 @@ interface Slot {
     overrides?: Record<string, unknown>;
     modifiedFields?: string[];
     fetchBeforeUse?: boolean;
+    keepAlive?: unknown[];
     account?: any; // Account address from template (Pubkey or PDA)
     original?: Record<string, unknown>; // Untouched backend override, passed through on save
   }[];
@@ -117,6 +119,7 @@ interface ScenarioEditorProps {
       action: string;
       account?: any; // Preserve account data from backend
       fetchBeforeUse?: boolean; // Preserve fetchBeforeUse flag from backend
+      keepAlive?: unknown[];
       overrides?: Record<string, unknown>; // Preserve the values/overrides from backend
       modifiedFields?: string[]; // Track which fields were modified
       original?: Record<string, unknown>; // Untouched backend override, passed through on save
@@ -147,6 +150,7 @@ const ENABLED_PROTOCOLS = [
   'Whirlpool',
   'Phoenix Eternal',
   'Meteora',
+  'PancakeSwap',
 ];
 
 // Kamino ships six programs. Collapse them behind one icon and let the panel
@@ -303,6 +307,7 @@ export default function ScenarioEditor({
   // asset - SOL is 3 on the Main Market, USDC 13 - so the index has to be selectable.
   const [arrayEntryIndex, setArrayEntryIndex] = useState<Record<string, string>>({});
   const [fetchBeforeUse, setFetchBeforeUse] = useState(false);
+  const [keepAlive, setKeepAlive] = useState(true);
   const [loadingAccountData, setLoadingAccountData] = useState(false);
   const [showProtocolPanel, setShowProtocolPanel] = useState(false);
   const [slots, setSlots] = useState<Slot[]>([]);
@@ -452,7 +457,9 @@ export default function ScenarioEditor({
                 label: action.action,
                 enabled: original.enabled ?? true,
                 fetchBeforeUse: action.fetchBeforeUse || false,
+                keepAlive: action.keepAlive,
               };
+              if (!isKeepAliveOff(override.keepAlive)) delete override.keepAlive;
 
               // Only include account if it exists, don't send default values
               if (action.account) {
@@ -517,6 +524,7 @@ export default function ScenarioEditor({
           setModifiedFields(new Set());
           setArrayEntryIndex({});
           setFetchBeforeUse(false);
+          setKeepAlive(true);
         } else {
           // Check if the selected slot has more than 1 override
           const selectedSlot = slots.find((s) => s.id === selectedSlotId);
@@ -779,7 +787,7 @@ export default function ScenarioEditor({
     setSelectedAction(action);
     const picker = accountPickerFor(action.template);
     const readsPastedAccount = !!accountPubkey && picker === PASTED_ACCOUNT;
-    // An account picked in the open override keeps the override's switch, and a retry of the same account
+    // An account picked in the open override keeps the override's switches, and a retry of the same account
     // keeps its fields too, so the edits of a reopened override outlive a failed read.
     const keepsFields = pickedInOverride && accountPubkey === selectedAccountPubkey;
     setSelectedAccountPubkey(picker ? (accountPubkey ?? '') : '');
@@ -789,7 +797,10 @@ export default function ScenarioEditor({
       setModifiedFields(new Set()); // Clear modified fields when loading new action
       setArrayEntryIndex({});
     }
-    if (!pickedInOverride) setFetchBeforeUse(false); // Reset fetch before use toggle
+    if (!pickedInOverride) {
+      setFetchBeforeUse(false); // Reset fetch before use toggle
+      setKeepAlive(true);
+    }
 
     // Without an IDL, as on raw-layout templates, only a pasted account is read: nothing is decoded,
     // but the read checks that the account exists.
@@ -1000,6 +1011,7 @@ export default function ScenarioEditor({
                 overrides: accountData,
                 modifiedFields: Array.from(modifiedFields),
                 fetchBeforeUse: fetchBeforeUse,
+                keepAlive: keepAlive ? undefined : [],
                 account: overrideAccount(action.template, selectedAccountPubkey),
               },
             ],
@@ -1040,6 +1052,7 @@ export default function ScenarioEditor({
                     overrides: accountData,
                     modifiedFields: Array.from(modifiedFields),
                     fetchBeforeUse: fetchBeforeUse,
+                    keepAlive: keepAlive ? undefined : [],
                     // A template with an account picker saves the picked account, which reopening fills with the
                     // one the override was saved for, such as a trader given to a preset. Any other address, a PDA
                     // included, comes from the template, so edited seed fields such as a token or fee tier pick the
@@ -1161,7 +1174,9 @@ export default function ScenarioEditor({
           label: action.action,
           enabled: original.enabled ?? true,
           fetchBeforeUse: action.fetchBeforeUse || false,
+          keepAlive: action.keepAlive,
         };
+        if (!isKeepAliveOff(override.keepAlive)) delete override.keepAlive;
 
         // Only include account if it exists, don't send default values
         if (action.account) {
@@ -1387,6 +1402,8 @@ export default function ScenarioEditor({
     };
   }, [selectedAction, studioUrl, rpcUrl]);
 
+  const templateHasKeepAlive = (selectedAction?.template?.keepAlive?.length ?? 0) > 0;
+
   return (
     <div className="relative flex h-full">
       {/* Main Stage - Scrollable */}
@@ -1406,6 +1423,7 @@ export default function ScenarioEditor({
             setSelectedProduct(null);
             setEditingAction(null);
             setFetchBeforeUse(false);
+            setKeepAlive(true);
           }
         }}
       >
@@ -1809,6 +1827,9 @@ export default function ScenarioEditor({
                                                     if (action.fetchBeforeUse !== undefined) {
                                                       setFetchBeforeUse(action.fetchBeforeUse);
                                                     }
+                                                    // Also behind a hidden switch: a saved [] still stops the keep-alive
+                                                    // earlier overrides of the account started
+                                                    setKeepAlive(!isKeepAliveOff(action.keepAlive));
                                                   }
                                                 }
 
@@ -1925,7 +1946,7 @@ export default function ScenarioEditor({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 100, opacity: 0 }}
             transition={{ duration: 0.3, ease: 'easeInOut' }}
-            className="pointer-events-none fixed left-1/2 z-50 w-[1120px] -translate-x-1/2"
+            className="pointer-events-none fixed left-1/2 z-50 w-[calc(100%-2rem)] max-w-[1120px] -translate-x-1/2"
             style={{ bottom: '16px' }}
           >
             <div className="pointer-events-auto flex flex-col gap-4">
@@ -1955,46 +1976,48 @@ export default function ScenarioEditor({
                   </div>
                 </div>
 
-                {/* Protocol Icons Grid - Single Row */}
-                <div className="flex justify-center gap-6">
-                  {protocolsLoading ? (
-                    <div className="text-sm text-zinc-500">Loading protocols...</div>
-                  ) : filteredProtocols.length === 0 ? (
-                    <div className="text-sm text-zinc-500">No protocols found</div>
-                  ) : (
-                    filteredProtocols.map((protocol) => {
-                      const iconSrc = getProtocolIcon(protocol.id, protocol.icon_url);
+                {/* Protocol Icons - one row, scrolled sideways when it is wider than the toolbox */}
+                <div className="overflow-x-auto py-2">
+                  <div className="mx-auto flex w-max gap-6 px-2">
+                    {protocolsLoading ? (
+                      <div className="text-sm text-zinc-500">Loading protocols...</div>
+                    ) : filteredProtocols.length === 0 ? (
+                      <div className="text-sm text-zinc-500">No protocols found</div>
+                    ) : (
+                      filteredProtocols.map((protocol) => {
+                        const iconSrc = getProtocolIcon(protocol.id, protocol.icon_url);
 
-                      return (
-                        <div
-                          key={protocol.id}
-                          className="group cursor-pointer"
-                          onClick={() => {
-                            setSelectedProtocol(protocol);
-                            setSelectedProduct(null);
-                            // With products, the panel asks which one before showing overrides
-                            if (protocol.products?.length) {
-                              setSelectedAction(null);
-                            } else if (protocol.actions.length > 0) {
-                              handleActionSelect(protocol.actions[0]);
-                            } else {
-                              setSelectedAction(null);
-                            }
-                            setShowProtocolPanel(true);
-                          }}
-                        >
-                          <div className="flex flex-col items-center gap-2">
-                            <div className="flex h-16 w-16 items-center justify-center transition-all group-hover:scale-110">
-                              <img src={iconSrc} alt={protocol.title} className="h-16 w-16" />
+                        return (
+                          <div
+                            key={protocol.id}
+                            className="group cursor-pointer"
+                            onClick={() => {
+                              setSelectedProtocol(protocol);
+                              setSelectedProduct(null);
+                              // With products, the panel asks which one before showing overrides
+                              if (protocol.products?.length) {
+                                setSelectedAction(null);
+                              } else if (protocol.actions.length > 0) {
+                                handleActionSelect(protocol.actions[0]);
+                              } else {
+                                setSelectedAction(null);
+                              }
+                              setShowProtocolPanel(true);
+                            }}
+                          >
+                            <div className="flex flex-col items-center gap-2">
+                              <div className="flex h-16 w-16 items-center justify-center transition-all group-hover:scale-110">
+                                <img src={iconSrc} alt={protocol.title} className="h-16 w-16" />
+                              </div>
+                              <span className="text-center text-xs font-medium text-zinc-400 transition-colors group-hover:text-zinc-100">
+                                {protocol.title}
+                              </span>
                             </div>
-                            <span className="text-center text-xs font-medium text-zinc-400 transition-colors group-hover:text-zinc-100">
-                              {protocol.title}
-                            </span>
                           </div>
-                        </div>
-                      );
-                    })
-                  )}
+                        );
+                      })
+                    )}
+                  </div>
                 </div>
               </motion.div>
 
@@ -2024,6 +2047,7 @@ export default function ScenarioEditor({
                                 setModifiedFields(new Set());
                                 setArrayEntryIndex({});
                                 setFetchBeforeUse(false);
+                                setKeepAlive(true);
                               }}
                               title="Back to Kamino products"
                               className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
@@ -2055,6 +2079,7 @@ export default function ScenarioEditor({
                             setModifiedFields(new Set());
                             setArrayEntryIndex({});
                             setFetchBeforeUse(false);
+                            setKeepAlive(true);
                           }}
                           className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
                         >
@@ -2140,12 +2165,30 @@ export default function ScenarioEditor({
                                     <div className="flex items-center gap-3">
                                       <label className="text-sm text-zinc-400">Fetch before use</label>
                                       <Switch checked={fetchBeforeUse} onChange={setFetchBeforeUse} color="purple" />
+                                      {templateHasKeepAlive && (
+                                        <>
+                                          <label className="text-sm text-zinc-400">Keep alive</label>
+                                          <Switch
+                                            aria-label="Keep alive"
+                                            checked={keepAlive}
+                                            onChange={setKeepAlive}
+                                            color="purple"
+                                          />
+                                        </>
+                                      )}
                                     </div>
                                   </div>
                                   <p className="mt-2 text-xs text-zinc-500">
                                     Fetch account data just before transaction execution. Useful for price feeds, oracle
                                     updates, and dynamic balances.
                                   </p>
+                                  {templateHasKeepAlive && (
+                                    <p className="mt-1 text-xs text-zinc-500">
+                                      Keep alive: the template keeps this account fresh every slot. Off: from this
+                                      override on, nothing refreshes this account, so its fields age (for example to
+                                      test a stale price).
+                                    </p>
+                                  )}
                                 </div>
                                 {loadingAccountData ? (
                                   <div className="flex flex-1 items-center justify-center">
@@ -2871,6 +2914,7 @@ export default function ScenarioEditor({
                                           setModifiedFields(new Set());
                                           setArrayEntryIndex({});
                                           setFetchBeforeUse(false);
+                                          setKeepAlive(true);
                                         }
                                       }}
                                       disabled={

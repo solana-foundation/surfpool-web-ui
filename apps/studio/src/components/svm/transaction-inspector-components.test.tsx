@@ -155,3 +155,42 @@ describe('AccountLabels', () => {
     expect(screen.getByText('READ ACCOUNT')).toBeInTheDocument();
   });
 });
+
+describe('ParsedData with the real <pretty-json> element', () => {
+  const loadParsedData = async () => {
+    // jsdom has no matchMedia, which <pretty-json> calls while rendering.
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    await import('pretty-json-custom-element');
+    return (await import('@surfpool/svm')).ParsedData;
+  };
+
+  // Regression test for issue #89: the parsed view used to write account data into innerHTML, so markup in a
+  // decoded string value (e.g. a token name) created live elements.
+  it('shows markup inside JSON string values as text', async () => {
+    const ParsedData = await loadParsedData();
+    const payload = '</pretty-json><img src=x onerror=alert(1)>';
+    const { container } = render(<ParsedData value={{ name: payload }} />);
+
+    const shadow = container.querySelector('pretty-json')!.shadowRoot!;
+    expect(container.querySelector('img')).toBeNull();
+    expect(shadow.querySelector('img')).toBeNull();
+    expect(shadow.textContent).toContain(JSON.stringify(payload));
+  });
+
+  // <pretty-json> renders a JSON string that parses as a URL as a link, so account bytes spelling
+  // "javascript:..." (quotes included) would otherwise become a clickable script URL.
+  it('blocks navigation for non-http links built from account data', async () => {
+    const ParsedData = await loadParsedData();
+
+    const clickLink = (accountText: string) => {
+      const { container } = render(<ParsedData value={accountText} />);
+      const anchor = container.querySelector('pretty-json')!.shadowRoot!.querySelector('a')!;
+      const event = new MouseEvent('click', { bubbles: true, composed: true, cancelable: true });
+      anchor.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    expect(clickLink('"javascript:alert(1)"')).toBe(true);
+    expect(clickLink('"https://example.com"')).toBe(false);
+  });
+});

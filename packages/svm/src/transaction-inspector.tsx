@@ -1,11 +1,11 @@
 'use client';
 
 import { truncateAddress as truncateAddressUtil } from './lib/address-utils';
-import { analyzeHexDiff } from './lib/hex-diff-analyzer';
+import { HexDiffPane, HexDump, ParsedData, hexBytesEqual, toHexBytes } from './lib/account-data-view';
 import { getTransactionStatus, TransactionInfo, useTransactionInspector } from './lib/solana-transaction-stream';
 import { ArrowTopRightOnSquareIcon, ClipboardIcon } from '@heroicons/react/24/outline';
 import { Badge, Dialog, DialogBody } from '@surfpool/ui';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { getTransactionExplorerUrl, logger } from '@surfpool/shared';
 import AddressDisplay from './address-display';
 import TokenAmountDisplay from './token-amount-display';
@@ -261,40 +261,6 @@ const processTransactionProfile = (profile: any): TransactionProfile => {
   return processedProfile;
 };
 
-// Enhanced diff algorithm using fast-myers-diff
-const computeHexDiff = (beforeBytes: number[], afterBytes: number[]) => {
-  const diffResult = analyzeHexDiff(beforeBytes, afterBytes);
-
-  // Create maps for easy lookup during rendering
-  const beforeDiffMap = new Map<number, { type: 'removal' | 'update'; range?: { start: number; end: number } }>();
-  const afterDiffMap = new Map<number, { type: 'addition' | 'update'; range?: { start: number; end: number } }>();
-
-  // Mark removals (red highlighting in before view)
-  diffResult.removals.forEach((removal) => {
-    for (let i = removal.beforeRange.start; i <= removal.beforeRange.end; i++) {
-      beforeDiffMap.set(i, { type: 'removal', range: removal.beforeRange });
-    }
-  });
-
-  // Mark additions (green highlighting in after view)
-  diffResult.additions.forEach((addition) => {
-    for (let i = addition.afterRange.start; i <= addition.afterRange.end; i++) {
-      afterDiffMap.set(i, { type: 'addition', range: addition.afterRange });
-    }
-  });
-
-  // Mark updates (yellow highlighting in both views)
-  diffResult.updates.forEach((update) => {
-    for (let i = update.beforeRange.start; i <= update.beforeRange.end; i++) {
-      beforeDiffMap.set(i, { type: 'update', range: update.beforeRange });
-    }
-    for (let i = update.afterRange.start; i <= update.afterRange.end; i++) {
-      afterDiffMap.set(i, { type: 'update', range: update.afterRange });
-    }
-  });
-
-  return { beforeDiffMap, afterDiffMap, diffResult };
-};
 
 // Client-side only component - will be hydrated on the client
 
@@ -357,8 +323,6 @@ interface DataDisplayProps {
   context?: string;
   getAccountViewMode: (address: string, context?: string) => string;
   extractProgramData: (data: any) => any;
-  getHexData: (data: any) => string;
-  getHexDataResponsive: (data: any) => string;
   hasJsonData: (data: any) => boolean;
   isDragOver: Record<string, boolean>;
   droppedIdl: Record<string, any>;
@@ -376,8 +340,6 @@ const DataDisplay: React.FC<DataDisplayProps> = ({
   context,
   getAccountViewMode,
   extractProgramData,
-  getHexData,
-  getHexDataResponsive,
   hasJsonData,
   isDragOver,
   droppedIdl,
@@ -388,41 +350,17 @@ const DataDisplay: React.FC<DataDisplayProps> = ({
   toggleAccountViewMode,
   className = '',
 }) => {
-  const prettyJsonRef = useRef<HTMLDivElement>(null);
-  const lastJsonStringRef = useRef<string>('');
-
-  const jsonString = useMemo(() => {
-    try {
-      const extractedData = extractProgramData(data);
-      return typeof extractedData === 'string' ? extractedData : JSON.stringify(extractedData, null, 2);
-    } catch {
-      return JSON.stringify(extractProgramData(data), null, 2);
-    }
-  }, [data, extractProgramData]);
-
-  useEffect(() => {
-    if (prettyJsonRef.current && typeof window !== 'undefined' && getAccountViewMode(address, context) === 'parsed') {
-      // Only update if the JSON string actually changed
-      if (lastJsonStringRef.current !== jsonString) {
-        lastJsonStringRef.current = jsonString;
-        prettyJsonRef.current.innerHTML = `<pretty-json expand="2" class="font-mono text-xs" style="--key-color: #60a5fa; --arrow-color: #6b7280; --brace-color: #6b7280; --bracket-color: #6b7280; --string-color: #a855f7; --number-color: #f59e0b; --null-color: #6b7280; --boolean-color: #f59e0b; --comma-color: #6b7280; --ellipsis-color: #6b7280; --indent: 1rem; --font-family: monospace; --font-size: 0.75rem;">${jsonString}</pretty-json>`;
-      }
-    }
-  }, [jsonString, address, context, getAccountViewMode]);
 
   return (
     <div
       className={`w-full overflow-x-auto whitespace-pre bg-zinc-950 p-2 pb-4 pl-5 pr-5 font-mono text-xs ${className}`}
     >
       {getAccountViewMode(address, context) === 'parsed' ? (
-        <div ref={prettyJsonRef} />
+        <ParsedData value={extractProgramData(data)} />
       ) : (
-        <div
-          className="space-y-1 font-mono text-xs"
-          dangerouslySetInnerHTML={{
-            __html: getHexDataResponsive(data),
-          }}
-        />
+        <div className="space-y-1 font-mono text-xs">
+          <HexDump bytes={toHexBytes(data)} ascii />
+        </div>
       )}
 
       {/* IDL Drop Zone - Only show if no JSON data */}
@@ -760,8 +698,6 @@ interface DataComparisonProps {
   context?: string;
   getAccountViewMode: (address: string, context?: string) => string;
   extractProgramData: (data: any) => any;
-  getHexData: (data: any) => string;
-  getHexDataForUpdates: (data: any) => string;
   hasJsonData: (data: any) => boolean;
   isDragOver: Record<string, boolean>;
   droppedIdl: Record<string, any>;
@@ -782,8 +718,6 @@ const DataComparison: React.FC<DataComparisonProps> = ({
   context,
   getAccountViewMode,
   extractProgramData,
-  getHexData,
-  getHexDataForUpdates,
   hasJsonData,
   isDragOver,
   droppedIdl,
@@ -800,39 +734,6 @@ const DataComparison: React.FC<DataComparisonProps> = ({
   const tempBeforeData = beforeData;
   const tempAfterData = afterData;
 
-  // Refs for pretty-json to prevent re-rendering on expand/collapse
-  const prettyJsonRef = useRef<HTMLDivElement>(null);
-  const lastJsonStringRef = useRef<string>('');
-
-  const jsonString = useMemo(() => {
-    try {
-      const extractedData = extractProgramData(afterData);
-      if (extractedData === '<none>') return '<none>';
-      return typeof extractedData === 'string' ? extractedData : JSON.stringify(extractedData, null, 2);
-    } catch {
-      return JSON.stringify(extractProgramData(afterData), null, 2);
-    }
-  }, [afterData, extractProgramData]);
-
-  useEffect(() => {
-    const viewMode = getAccountViewMode(address, context);
-    const hasChange =
-      viewMode === 'parsed'
-        ? JSON.stringify(extractProgramData(tempBeforeData)) !== JSON.stringify(extractProgramData(tempAfterData))
-        : getHexData(tempBeforeData) !== getHexData(tempAfterData);
-
-    if (prettyJsonRef.current && typeof window !== 'undefined' && viewMode === 'parsed' && !hasChange) {
-      // Only update if the JSON string actually changed
-      if (lastJsonStringRef.current !== jsonString) {
-        lastJsonStringRef.current = jsonString;
-        if (jsonString === '<none>') {
-          prettyJsonRef.current.innerHTML = '<div class="text-gray-500 text-xs italic">No data</div>';
-        } else {
-          prettyJsonRef.current.innerHTML = `<pretty-json expand="2" class="font-mono text-xs" style="--key-color: #60a5fa; --arrow-color: #6b7280; --brace-color: #6b7280; --bracket-color: #6b7280; --string-color: #a855f7; --number-color: #f59e0b; --null-color: #6b7280; --boolean-color: #f59e0b; --comma-color: #6b7280; --ellipsis-color: #6b7280; --indent: 1rem; --font-family: monospace; --font-size: 0.75rem;">${jsonString}</pretty-json>`;
-        }
-      }
-    }
-  }, [jsonString, address, context, getAccountViewMode, extractProgramData, getHexData, tempBeforeData, tempAfterData]);
 
   // Helper function to generate hex data from account data
   const generateHexData = (data: any) => {
@@ -876,10 +777,12 @@ const DataComparison: React.FC<DataComparisonProps> = ({
   );
 
   const viewMode = getAccountViewMode(address, context);
+  const beforeBytes = toHexBytes(tempBeforeData);
+  const afterBytes = toHexBytes(tempAfterData);
   const hasChange =
     viewMode === 'parsed'
       ? JSON.stringify(extractProgramData(tempBeforeData)) !== JSON.stringify(extractProgramData(tempAfterData))
-      : getHexData(tempBeforeData) !== getHexData(tempAfterData);
+      : !hexBytesEqual(beforeBytes, afterBytes);
 
   return (
     <div className="w-full overflow-x-auto whitespace-pre border-t border-gray-600/30 bg-black/20 p-3 font-mono text-xs">
@@ -889,7 +792,7 @@ const DataComparison: React.FC<DataComparisonProps> = ({
             <div>{renderUnifiedJsonDiff(extractProgramData(beforeData), extractProgramData(afterData))}</div>
           ) : (
             <div>
-              <div ref={prettyJsonRef} />
+              <ParsedData value={extractProgramData(afterData)} />
             </div>
           )}
         </div>
@@ -902,216 +805,31 @@ const DataComparison: React.FC<DataComparisonProps> = ({
                   <div className="text-xs font-semibold text-gray-500">BEFORE</div>
                   <CopyButton data={tempBeforeData} label="before" />
                 </div>
-                <div
-                  className="font-mono text-xs"
-                  dangerouslySetInnerHTML={{
-                    __html: (() => {
-                      // Get raw bytes from the data
-                      const getRawBytes = (data: any) => {
-                        if (typeof data === 'object' && data !== null) {
-                          // If it's our new data structure with bytes field, use that
-                          if (data.bytes && Array.isArray(data.bytes)) {
-                            return data.bytes;
-                          }
-
-                          // If it's a base64 array, decode it
-                          if (Array.isArray(data) && data.length === 2 && data[1] === 'base64') {
-                            try {
-                              const decoded = atob(data[0]);
-                              return Array.from(decoded).map((char) => (char as string).charCodeAt(0));
-                            } catch (error) {
-                              return [];
-                            }
-                          }
-
-                          // If it's already an array of numbers, use it directly
-                          if (Array.isArray(data) && data.every((item) => typeof item === 'number')) {
-                            return data;
-                          }
-
-                          // Fallback: convert to JSON string and then to bytes
-                          const jsonStr = JSON.stringify(data);
-                          return Array.from(jsonStr).map((char) => (char as string).charCodeAt(0));
-                        }
-                        return [];
-                      };
-
-                      const beforeBytes = getRawBytes(tempBeforeData);
-                      const afterBytes = getRawBytes(tempAfterData);
-                      const { beforeDiffMap, afterDiffMap, diffResult } = computeHexDiff(beforeBytes, afterBytes);
-                      const lines = [];
-
-                      for (let i = 0; i < beforeBytes.length; i += 16) {
-                        const beforeLineBytes = beforeBytes.slice(i, i + 16);
-
-                        // Hex representation with analyzeHexDiff highlighting
-                        const beforeHexParts = beforeLineBytes.map((byte: number, index: number) => {
-                          const globalIndex = i + index;
-                          const diffEntry = beforeDiffMap.get(globalIndex);
-
-                          let highlightClass = '';
-                          let borderClass = '';
-
-                          if (diffEntry) {
-                            if (diffEntry.type === 'removal') {
-                              // Show removals in red
-                              highlightClass = 'text-red-500 bg-red-900/30';
-                            } else if (diffEntry.type === 'update') {
-                              // Show updates in yellow
-                              highlightClass = 'text-yellow-500 bg-yellow-900/30';
-                            }
-                          } else {
-                            // Check if this byte follows an addition (for green border in before view)
-                            if (diffResult.additions.length > 0) {
-                              for (const addition of diffResult.additions) {
-                                if (globalIndex === addition.beforeIndex) {
-                                  borderClass = 'border-l-2 border-green-500';
-                                  break;
-                                }
-                              }
-                            }
-                          }
-
-                          const hex = byte.toString(16).padStart(2, '0').toUpperCase();
-                          const combinedClass = highlightClass || borderClass;
-                          return combinedClass
-                            ? `<span class="${combinedClass} hex-grid">${hex}</span>`
-                            : `<span class="hex-grid">${hex}</span>`;
-                        });
-
-                        // Join hex bytes directly since they're already wrapped in spans
-                        const beforeHexPart = beforeHexParts.join('');
-
-                        // Line number (offset)
-                        const offset = i.toString(16).padStart(4, '0').toUpperCase();
-
-                        // Create line with only hex (no ASCII) - use CSS for spacing between pairs
-                        lines.push(
-                          `<span class="text-gray-500">${offset}:</span> <span class="hex-grid">${beforeHexPart}</span>`
-                        );
-                      }
-
-                      return lines.join('\n').replace(/\n/g, '<br>');
-                    })(),
-                  }}
-                />
+                <div className="font-mono text-xs">
+                  <HexDiffPane side="before" beforeBytes={beforeBytes} afterBytes={afterBytes} />
+                </div>
               </div>
               <div>
                 <div className="mb-2 flex items-center justify-between">
                   <div className="text-xs font-semibold text-gray-500">AFTER</div>
                   <CopyButton data={tempAfterData} label="after" />
                 </div>
-                <div
-                  className="font-mono text-xs"
-                  dangerouslySetInnerHTML={{
-                    __html: (() => {
-                      // Get raw bytes from the data
-                      const getRawBytes = (data: any) => {
-                        if (typeof data === 'object' && data !== null) {
-                          // If it's our new data structure with bytes field, use that
-                          if (data.bytes && Array.isArray(data.bytes)) {
-                            return data.bytes;
-                          }
-
-                          // If it's a base64 array, decode it
-                          if (Array.isArray(data) && data.length === 2 && data[1] === 'base64') {
-                            try {
-                              const decoded = atob(data[0]);
-                              return Array.from(decoded).map((char) => (char as string).charCodeAt(0));
-                            } catch (error) {
-                              return [];
-                            }
-                          }
-
-                          // If it's already an array of numbers, use it directly
-                          if (Array.isArray(data) && data.every((item) => typeof item === 'number')) {
-                            return data;
-                          }
-
-                          // Fallback: convert to JSON string and then to bytes
-                          const jsonStr = JSON.stringify(data);
-                          return Array.from(jsonStr).map((char) => (char as string).charCodeAt(0));
-                        }
-                        return [];
-                      };
-
-                      const beforeBytes = getRawBytes(tempBeforeData);
-                      const afterBytes = getRawBytes(tempAfterData);
-                      const { beforeDiffMap, afterDiffMap, diffResult } = computeHexDiff(beforeBytes, afterBytes);
-                      const lines = [];
-
-                      for (let i = 0; i < afterBytes.length; i += 16) {
-                        const afterLineBytes = afterBytes.slice(i, i + 16);
-
-                        // Hex representation with analyzeHexDiff highlighting
-                        const afterHexParts = afterLineBytes.map((byte: number, index: number) => {
-                          const globalIndex = i + index;
-                          const diffEntry = afterDiffMap.get(globalIndex);
-
-                          let highlightClass = '';
-                          let borderClass = '';
-
-                          if (diffEntry) {
-                            if (diffEntry.type === 'addition') {
-                              // Show additions in green
-                              highlightClass = 'text-green-500 bg-green-900/30';
-                            } else if (diffEntry.type === 'update') {
-                              // Show updates in yellow
-                              highlightClass = 'text-yellow-500 bg-yellow-900/30';
-                            }
-                          } else {
-                            // Check if this byte follows a removal (for red border)
-                            if (diffResult.removals.length > 0) {
-                              for (const removal of diffResult.removals) {
-                                // Calculate the correct position accounting for all previous removals
-                                // Each removal shifts the positions in the after view
-                                const removedBeforeThis = diffResult.removals
-                                  .filter((r) => r.beforeRange.start < removal.beforeRange.start)
-                                  .reduce((sum, r) => sum + (r.beforeRange.end - r.beforeRange.start + 1), 0);
-
-                                const correctAfterPosition = removal.beforeRange.start - removedBeforeThis;
-
-                                if (globalIndex === correctAfterPosition) {
-                                  borderClass = 'border-l-2 border-red-500';
-                                  break;
-                                }
-                              }
-                            }
-                          }
-
-                          const hex = byte.toString(16).padStart(2, '0').toUpperCase();
-                          const combinedClass = highlightClass || borderClass;
-                          return combinedClass
-                            ? `<span class="${combinedClass} hex-grid">${hex}</span>`
-                            : `<span class="hex-grid">${hex}</span>`;
-                        });
-
-                        // Join hex bytes directly since they're already wrapped in spans
-                        const afterHexPart = afterHexParts.join('');
-
-                        // Line number (offset)
-                        const offset = i.toString(16).padStart(4, '0').toUpperCase();
-
-                        // Create line with only hex (no ASCII) - use CSS for spacing between pairs
-                        lines.push(
-                          `<span class="text-gray-500">${offset}:</span> <span class="hex-grid">${afterHexPart}</span>`
-                        );
-                      }
-
-                      return lines.join('\n').replace(/\n/g, '<br>');
-                    })(),
-                  }}
-                />
+                <div className="font-mono text-xs">
+                  <HexDiffPane side="after" beforeBytes={beforeBytes} afterBytes={afterBytes} />
+                </div>
               </div>
             </div>
           ) : (
             <div>
               {(() => {
-                const hexData = getHexDataForUpdates(afterData);
-                if (hexData === '<none>') {
+                if (afterBytes.length === 0) {
                   return <div className="text-xs italic text-gray-500">No data</div>;
                 }
-                return <div dangerouslySetInnerHTML={{ __html: hexData }} />;
+                return (
+                  <div>
+                    <HexDump bytes={afterBytes} />
+                  </div>
+                );
               })()}
             </div>
           )}
@@ -1197,8 +915,6 @@ interface AccountDetailsProps {
   getAccountViewMode: (address: string, context?: string) => string;
   copyToClipboard: (text: string, id: string) => void;
   extractProgramData: (data: any) => any;
-  getHexData: (data: any) => string;
-  getHexDataResponsive: (data: any) => string;
   hasJsonData: (data: any) => boolean;
   truncateAddress: (address: string) => string;
   isDragOver: Record<string, boolean>;
@@ -1217,8 +933,6 @@ interface UpdateAccountDetailsProps {
   getAccountViewMode: (address: string, context?: string) => string;
   copyToClipboard: (text: string, id: string) => void;
   extractProgramData: (data: any) => any;
-  getHexData: (data: any) => string;
-  getHexDataForUpdates: (data: any) => string;
   hasJsonData: (data: any) => boolean;
   truncateAddress: (address: string) => string;
   highlightDifferences: (beforeValue: any, afterValue: any, isRed: boolean) => any;
@@ -1241,8 +955,6 @@ const AccountDetails: React.FC<AccountDetailsProps> = ({
   getAccountViewMode,
   copyToClipboard,
   extractProgramData,
-  getHexData,
-  getHexDataResponsive,
   hasJsonData,
   truncateAddress,
   isDragOver,
@@ -1326,8 +1038,6 @@ const AccountDetails: React.FC<AccountDetailsProps> = ({
             context={context}
             getAccountViewMode={getAccountViewMode}
             extractProgramData={extractProgramData}
-            getHexData={getHexData}
-            getHexDataResponsive={getHexDataResponsive}
             hasJsonData={hasJsonData}
             isDragOver={isDragOver}
             droppedIdl={droppedIdl}
@@ -1350,8 +1060,6 @@ const UpdateAccountDetails: React.FC<UpdateAccountDetailsProps> = ({
   getAccountViewMode,
   copyToClipboard,
   extractProgramData,
-  getHexData,
-  getHexDataForUpdates,
   hasJsonData,
   truncateAddress,
   highlightDifferences,
@@ -1409,7 +1117,7 @@ const UpdateAccountDetails: React.FC<UpdateAccountDetailsProps> = ({
                   getAccountViewMode(address) === 'parsed'
                     ? JSON.stringify(extractProgramData(accountData[0].data)) !==
                       JSON.stringify(extractProgramData(accountData[1].data))
-                    : getHexData(accountData[0].data) !== getHexData(accountData[1].data)
+                    : !hexBytesEqual(toHexBytes(accountData[0].data), toHexBytes(accountData[1].data))
                 )
                   ? 'text-yellow-400'
                   : 'text-gray-400'
@@ -1454,8 +1162,6 @@ const UpdateAccountDetails: React.FC<UpdateAccountDetailsProps> = ({
             context={context}
             getAccountViewMode={getAccountViewMode}
             extractProgramData={extractProgramData}
-            getHexData={getHexData}
-            getHexDataForUpdates={getHexDataForUpdates}
             hasJsonData={hasJsonData}
             isDragOver={isDragOver}
             droppedIdl={droppedIdl}
@@ -1620,189 +1326,10 @@ export default function TransactionInspector({
 
   const truncateAddress = truncateAddressUtil;
 
-  const getHexData = (data: any) => {
-    if (typeof data === 'object' && data !== null) {
-      // If it's a base64 array, decode and convert to hex
-      if (Array.isArray(data) && data.length === 2 && data[1] === 'base64') {
-        try {
-          const decoded = atob(data[0]);
-          return formatHexDump(decoded);
-        } catch (error) {
-          return data[0] || '<none>';
-        }
-      }
 
-      // If it's our new data structure with bytes field, use that
-      if (data.bytes && Array.isArray(data.bytes)) {
-        const bytes = data.bytes;
-        const bytesString = String.fromCharCode(...bytes);
-        return formatHexDump(bytesString);
-      }
 
-      // If it's an array of numbers (decoded bytes), convert to hex
-      if (Array.isArray(data) && data.every((item) => typeof item === 'number')) {
-        const bytesString = String.fromCharCode(...data);
-        return formatHexDump(bytesString);
-      }
 
-      // For other objects, convert to hex representation
-      const jsonStr = JSON.stringify(data);
-      return formatHexDump(jsonStr);
-    }
-    // For strings, convert to hex
-    const str = String(data);
-    if (str === '' || str === 'null' || str === 'undefined') return '<none>';
-    return formatHexDump(str);
-  };
 
-  const getHexDataResponsive = (data: any, isSmallScreen: boolean = false) => {
-    if (typeof data === 'object' && data !== null) {
-      // If it's a base64 array, decode and convert to hex
-      if (Array.isArray(data) && data.length === 2 && data[1] === 'base64') {
-        try {
-          const decoded = atob(data[0]);
-          return formatHexDump(decoded);
-        } catch (error) {
-          return data[0] || '<none>';
-        }
-      }
-
-      // If it's our new data structure with bytes field, use that
-      if (data.bytes && Array.isArray(data.bytes)) {
-        const bytes = data.bytes;
-        const bytesString = String.fromCharCode(...bytes);
-        return formatHexDump(bytesString);
-      }
-
-      // If it's an array of numbers (decoded bytes), convert to hex
-      if (Array.isArray(data) && data.every((item) => typeof item === 'number')) {
-        const bytesString = String.fromCharCode(...data);
-        return formatHexDump(bytesString);
-      }
-
-      // For other objects, convert to hex representation
-      const jsonStr = JSON.stringify(data);
-      return formatHexDump(jsonStr);
-    }
-    // For strings, convert to hex
-    const str = String(data);
-    if (str === '' || str === 'null' || str === 'undefined') return '<none>';
-    return formatHexDump(str);
-  };
-
-  const getHexDataForUpdates = (data: any) => {
-    if (typeof data === 'object' && data !== null) {
-      // If it's a base64 array, decode and convert to hex
-      if (Array.isArray(data) && data.length === 2 && data[1] === 'base64') {
-        try {
-          const decoded = atob(data[0]);
-          return decoded === '' ? '<none>' : formatHexOnly(decoded);
-        } catch (error) {
-          return data[0] === '' ? '<none>' : data[0] || '<none>';
-        }
-      }
-
-      // If it's our new data structure with bytes field, use that
-      if (data.bytes && Array.isArray(data.bytes)) {
-        if (data.bytes.length === 0) {
-          return '<none>';
-        }
-        const bytes = data.bytes;
-        const bytesString = String.fromCharCode(...bytes);
-        return formatHexOnly(bytesString);
-      }
-
-      // If it's an array of numbers (decoded bytes), convert to hex
-      if (Array.isArray(data) && data.every((item) => typeof item === 'number')) {
-        if (data.length === 0) {
-          return '<none>';
-        }
-        const bytesString = String.fromCharCode(...data);
-        return formatHexOnly(bytesString);
-      }
-
-      // Check if it's an empty array or empty object
-      if (Array.isArray(data) && data.length === 0) {
-        return '<none>';
-      }
-
-      if (Object.keys(data).length === 0) {
-        return '<none>';
-      }
-
-      // For other objects, convert to hex representation
-      const jsonStr = JSON.stringify(data);
-      if (jsonStr === '[]' || jsonStr === '{}' || jsonStr === 'null' || jsonStr === 'undefined') {
-        return '<none>';
-      }
-      return formatHexOnly(jsonStr);
-    }
-    // For strings, convert to hex
-    const str = String(data);
-    if (str === '' || str === 'null' || str === 'undefined') return '<none>';
-    return formatHexOnly(str);
-  };
-
-  const formatHexDump = (data: string) => {
-    const bytes = Array.from(data).map((char) => char.charCodeAt(0));
-    const lines = [];
-
-    for (let i = 0; i < bytes.length; i += 16) {
-      const lineBytes = bytes.slice(i, i + 16);
-
-      // Hex representation - join bytes with span elements for CSS padding
-      const hexPart = lineBytes
-        .map((byte) => `<span>${byte.toString(16).padStart(2, '0').toUpperCase()}</span>`)
-        .join('');
-
-      // ASCII representation
-      const asciiPart = lineBytes
-        .map((byte) => {
-          if (byte >= 32 && byte <= 126) {
-            return String.fromCharCode(byte);
-          } else {
-            return '.';
-          }
-        })
-        .join('');
-
-      // Line number (offset)
-      const offset = i.toString(16).padStart(4, '0').toUpperCase();
-
-      // Create line with HTML styling and proper layout - use CSS for spacing
-      const hexSection = `<span class="text-gray-500">${offset}:</span> <span class="text-white hex-grid">${hexPart}</span>`;
-      const asciiSection = `<span class="text-gray-400">|${asciiPart}|</span>`;
-
-      // Use flexbox layout to push ASCII to the right
-      lines.push(
-        `<div class="flex justify-between items-start"><div>${hexSection}</div><div>${asciiSection}</div></div>`
-      );
-    }
-
-    return lines.join('');
-  };
-
-  const formatHexOnly = (data: string) => {
-    const bytes = Array.from(data).map((char) => char.charCodeAt(0));
-    const lines = [];
-
-    for (let i = 0; i < bytes.length; i += 16) {
-      const lineBytes = bytes.slice(i, i + 16);
-
-      // Hex representation - join bytes with span elements for CSS padding
-      const hexPart = lineBytes
-        .map((byte) => `<span>${byte.toString(16).padStart(2, '0').toUpperCase()}</span>`)
-        .join('');
-
-      // Line number (offset)
-      const offset = i.toString(16).padStart(4, '0').toUpperCase();
-
-      // Create line with only hex (no ASCII) - use CSS for spacing
-      lines.push(`${offset}: <span class="hex-grid">${hexPart}</span>`);
-    }
-
-    return lines.join('\n');
-  };
 
   // Helper function to extract programData from parsed data
   const hasJsonData = (data: any) => {
@@ -2977,8 +2504,6 @@ export default function TransactionInspector({
                                                     getAccountViewMode={getAccountViewMode}
                                                     copyToClipboard={copyToClipboard}
                                                     extractProgramData={extractProgramData}
-                                                    getHexData={getHexData}
-                                                    getHexDataResponsive={getHexDataResponsive}
                                                     hasJsonData={hasJsonData}
                                                     truncateAddress={truncateAddress}
                                                     isDragOver={isDragOver}
@@ -2999,8 +2524,6 @@ export default function TransactionInspector({
                                                     getAccountViewMode={getAccountViewMode}
                                                     copyToClipboard={copyToClipboard}
                                                     extractProgramData={extractProgramData}
-                                                    getHexData={getHexData}
-                                                    getHexDataForUpdates={getHexDataForUpdates}
                                                     hasJsonData={hasJsonData}
                                                     truncateAddress={truncateAddress}
                                                     highlightDifferences={highlightDifferences}
@@ -3025,8 +2548,6 @@ export default function TransactionInspector({
                                                     getAccountViewMode={getAccountViewMode}
                                                     copyToClipboard={copyToClipboard}
                                                     extractProgramData={extractProgramData}
-                                                    getHexData={getHexData}
-                                                    getHexDataResponsive={getHexDataResponsive}
                                                     hasJsonData={hasJsonData}
                                                     truncateAddress={truncateAddress}
                                                     isDragOver={isDragOver}
@@ -3050,8 +2571,6 @@ export default function TransactionInspector({
                                                       getAccountViewMode={getAccountViewMode}
                                                       copyToClipboard={copyToClipboard}
                                                       extractProgramData={extractProgramData}
-                                                      getHexData={getHexData}
-                                                      getHexDataResponsive={getHexDataResponsive}
                                                       hasJsonData={hasJsonData}
                                                       truncateAddress={truncateAddress}
                                                       isDragOver={isDragOver}

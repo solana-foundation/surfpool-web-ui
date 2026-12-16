@@ -22,3 +22,6 @@ export {
 
 // Hex diff analyzer
 export { analyzeHexDiff } from './lib/hex-diff-analyzer';
+
+// Account data rendering
+export { HexDiffPane, HexDump, ParsedData, hexBytesEqual, toHexBytes } from './lib/account-data-view';
