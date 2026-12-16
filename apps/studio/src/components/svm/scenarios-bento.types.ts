@@ -169,4 +169,11 @@ export const exampleScenarios: ExampleScenario[] = [
     icon: '🛑',
     protocols: ['raydium'],
   },
+  {
+    label: 'PancakeSwap Swap Freeze',
+    prompt:
+      'Disable swaps on the deepest PancakeSwap SOL/USDC pool, leaving deposits, withdrawals and fee collection open.',
+    icon: '⛔',
+    protocols: ['pancakeswap'],
+  },
 ];
