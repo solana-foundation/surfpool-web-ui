@@ -282,6 +282,8 @@ const HUMIDIFI_PROGRAM = '9H6tua7jkLhdm3w8BvgpTn5LZNU7g4ZynDmCiNN3q6Rp';
 const HUMIDIFI_UNLISTED_MARKET = 'iAMtZieUtpLwB3dzWw8Fo3H3FPkMFy3ej52URusseR1';
 const MASKED_QUOTE_MINT = 'fec63e5dc433f1c1faa6493b2fded63577785d9355e141e0b965ba52c338fd65';
 const MASKED_BASE_MINT = '5ed95c2469e0fd205775694ebbaa6888fb31dedd06057ed9f8da940bbad3f7ac';
+// The schema versions a typed market is read with.
+const HUMIDIFI_SCHEMAS = [8, 9];
 
 const hexBytes = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (byte) => parseInt(byte, 16));
 const mintAccount = (decimals: number) => {
@@ -290,13 +292,13 @@ const mintAccount = (decimals: number) => {
   return { data: [base64(data), 'base64'] };
 };
 
-// A surfnet that serves one schema-8 HumidiFi market for getAccountInfo and its two mints for getMultipleAccounts.
-const stubHumidifiSurfnet = (owner: string) => {
+// A surfnet that serves one HumidiFi market of `schema` for getAccountInfo and its two mints for getMultipleAccounts.
+const stubHumidifiSurfnet = (owner: string, schema = 8) => {
   const market = new Uint8Array(1728);
   market.set([44, 90, 19, 124, 56, 111, 47, 150], 8);
   market.set(hexBytes(MASKED_QUOTE_MINT), 384);
   market.set(hexBytes(MASKED_BASE_MINT), 416);
-  market.set([8], 1720);
+  market.set([schema], 1720);
   const fetchMock = vi.fn(async (_url: string, init: { body: string }) => {
     const { method } = JSON.parse(init.body);
     const result =
@@ -346,10 +348,10 @@ describe('PmmFairValueDialog with HumidiFi', () => {
     expect(String(price.values.fair_value)).toBe('98516241848729');
   });
 
-  it('reads a typed market address the featured list does not offer, unmasking its mints', async () => {
+  it.each(HUMIDIFI_SCHEMAS)('reads a typed, unlisted schema-%i market, unmasking its mints', async (schema) => {
     const onCreated = vi.fn();
     createScenarioMock.mockResolvedValue({ id: 'scenario-id' });
-    const fetchMock = stubHumidifiSurfnet(HUMIDIFI_PROGRAM);
+    const fetchMock = stubHumidifiSurfnet(HUMIDIFI_PROGRAM, schema);
     renderDialog(onCreated);
 
     await screen.findByLabelText('Price of SOL in USDC');
