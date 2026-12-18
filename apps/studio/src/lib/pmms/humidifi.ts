@@ -131,8 +131,6 @@ export function humidifiFairValue(price: string, baseDecimals: number, quoteDeci
 const HUMIDIFI_PROGRAM = '9H6tua7jkLhdm3w8BvgpTn5LZNU7g4ZynDmCiNN3q6Rp';
 const HUMIDIFI_MARKET_SIZE = 1728;
 const HUMIDIFI_MARKET_TAG = [44, 90, 19, 124, 56, 111, 47, 150];
-// The version word at byte 1720 of the schemas the templates are proven on.
-const HUMIDIFI_SCHEMAS = [8, 9].map((version) => [version, 0, 0, 0, 0, 0, 0, 0]);
 // HumidiFi XORs each little-endian 8-byte word of a stored pubkey with its own fixed key.
 const HUMIDIFI_PUBKEY_MASK = ['fb5ce87aae443c38', '04a2178451bac3c7', '04a1178751b9c3c6', '04a0178651b8c3c5'].flatMap(
   (word) => (word.match(/../g) ?? []).reverse().map((byte) => parseInt(byte, 16))
@@ -162,8 +160,7 @@ export async function readHumidifiMarket(
     !data ||
     value.owner !== HUMIDIFI_PROGRAM ||
     data.length !== HUMIDIFI_MARKET_SIZE ||
-    !hasBytes(data, 8, HUMIDIFI_MARKET_TAG) ||
-    !HUMIDIFI_SCHEMAS.some((schema) => hasBytes(data, 1720, schema))
+    !hasBytes(data, 8, HUMIDIFI_MARKET_TAG)
   ) {
     throw new Error(`${address} is not a HumidiFi market account`);
   }
